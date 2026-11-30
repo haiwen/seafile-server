@@ -2006,7 +2006,6 @@ func postFilesAndGenCommit(fileNames []string, repoID string, user, canonPath st
 		err := fmt.Errorf("failed to get head commit for repo %s", repo.ID)
 		return "", err
 	}
-	var names []string
 	var retryCnt int
 
 	var dents []*fsmgr.SeafDirent
@@ -2024,6 +2023,8 @@ func postFilesAndGenCommit(fileNames []string, repoID string, user, canonPath st
 	}
 
 retry:
+	var names []string
+
 	rootID, err := doPostMultiFiles(repo, headCommit.RootID, canonPath, dents, user, replace, &names)
 	if err != nil {
 		err := fmt.Errorf("failed to post files to %s in repo %s", canonPath, repo.ID)
