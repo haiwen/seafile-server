@@ -30,9 +30,7 @@ noinst_HEADERS = ${utils_headers} include.h
 seafiledir = $(includedir)/seafile
 seafile_HEADERS = seafile-object.h
 
-seafile-object.h: ${seafile_object_define}
-	rm -f $@
-	valac --pkg posix ${seafile_object_define} -C -H seafile-object.h
+seafile-object.h: vala.stamp
 
 DISTCLEANFILES = ${searpc_gen}
 
@@ -65,7 +63,7 @@ vala.stamp: ${seafile_object_define}
 	rm -f ${seafile_object_gen}
 	@rm -f vala.tmp
 	@touch vala.tmp
-	valac -C --pkg posix $^
+	valac -C --pkg posix -H seafile-object.h $^
 	@mv -f vala.tmp $@
 
 ${seafile_object_gen}: vala.stamp
