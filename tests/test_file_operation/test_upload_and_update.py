@@ -301,8 +301,8 @@ def test_upload_ignore_replace(repo, endpoint, ignore_replace, replace):
         'parent_dir': '/',
         'file': (file_name, b'original content', 'application/octet-stream'),
     }, {})
-    original_id = api.get_dirent_by_path(repo.id, '/' + file_name).id
-    assert original_id != file_id
+    original_id = api.get_dirent_by_path(repo.id, '/' + file_name).obj_id
+    assert original_id and original_id != file_id
 
     if ignore_replace is not None:
         token_options['ignore_replace'] = ignore_replace
@@ -316,10 +316,10 @@ def test_upload_ignore_replace(repo, endpoint, ignore_replace, replace):
     upload(endpoint, token_options, fields, params)
 
     if ignore_replace:
-        assert api.get_dirent_by_path(repo.id, '/' + file_name).id == original_id
-        assert api.get_dirent_by_path(repo.id, '/' + file_name_not_replaced).id == file_id
+        assert api.get_dirent_by_path(repo.id, '/' + file_name).obj_id == original_id
+        assert api.get_dirent_by_path(repo.id, '/' + file_name_not_replaced).obj_id == file_id
     else:
-        assert api.get_dirent_by_path(repo.id, '/' + file_name).id == file_id
+        assert api.get_dirent_by_path(repo.id, '/' + file_name).obj_id == file_id
 
 
 def test_api(repo):
