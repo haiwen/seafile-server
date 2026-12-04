@@ -65,6 +65,7 @@ typedef struct RecvFSM {
     char *boundary;        /* boundary of multipart form-data. */
     char *input_name;      /* input name of the current form field. */
     char *parent_dir;
+    gboolean ignore_replace;
     evbuf_t *line;          /* buffer for a line */
 
     GHashTable *form_kvs;       /* key/value of form fields */
@@ -505,7 +506,7 @@ upload_api_cb(evhtp_request_t *req, void *arg)
         return;
     }
 
-    replace_str = g_hash_table_lookup (fsm->form_kvs, "replace");
+    replace_str = fsm->ignore_replace ? NULL : g_hash_table_lookup (fsm->form_kvs, "replace");
     if (replace_str) {
         replace = atoi(replace_str);
         if (replace != 0 && replace != 1) {
@@ -741,7 +742,7 @@ upload_blks_api_cb(evhtp_request_t *req, void *arg)
     if (!fsm || fsm->state == RECV_ERROR)
         return;
 
-    replace_str = g_hash_table_lookup (fsm->form_kvs, "replace");
+    replace_str = fsm->ignore_replace ? NULL : g_hash_table_lookup (fsm->form_kvs, "replace");
     if (replace_str) {
         replace = atoi(replace_str);
         if (replace != 0 && replace != 1) {
@@ -2499,6 +2500,7 @@ check_access_token (const char *token,
                     char **parent_dir,
                     char **user,
                     char **token_type,
+                    gboolean *ignore_replace,
                     char **err_msg)
 {
     SeafileWebAccess *webaccess;
@@ -2506,7 +2508,7 @@ check_access_token (const char *token,
     const char *_repo_id;
     const char *_obj_id;
     const char *_parent_dir;
-    json_t *parent_dir_json;
+    json_t *obj_json;
 
     webaccess = (SeafileWebAccess *)
         seaf_web_at_manager_query_access_token (seaf->web_at_mgr, token);
@@ -2543,14 +2545,15 @@ check_access_token (const char *token,
     *user = g_strdup (seafile_web_access_get_username (webaccess));
 
     _obj_id  = seafile_web_access_get_obj_id (webaccess);
-    parent_dir_json = json_loadb (_obj_id, strlen (_obj_id), 0, NULL);
-    if (parent_dir_json) {
-        _parent_dir = json_object_get_string_member (parent_dir_json, "parent_dir");
+    obj_json = json_loadb (_obj_id, strlen (_obj_id), 0, NULL);
+    if (obj_json) {
+        _parent_dir = json_object_get_string_member (obj_json, "parent_dir");
         
         if (_parent_dir){
             *parent_dir = g_strdup(_parent_dir);
         }
-        json_decref (parent_dir_json);
+        *ignore_replace = json_is_true (json_object_get (obj_json, "ignore_replace"));
+        json_decref (obj_json);
     }
 
     g_object_unref (webaccess);
@@ -2644,6 +2647,7 @@ upload_headers_cb (evhtp_request_t *req, evhtp_headers_t *hdr, void *arg)
     char *progress_id = NULL;
     char *err_msg = NULL;
     char *token_type = NULL;
+    gboolean ignore_replace = FALSE;
     RecvFSM *fsm = NULL;
     Progress *progress = NULL;
     int error_code = EVHTP_RES_BADREQ;
@@ -2668,7 +2672,8 @@ upload_headers_cb (evhtp_request_t *req, evhtp_headers_t *hdr, void *arg)
     }
     char *url_op = parts[0];
 
-    if (check_access_token (token, url_op, &repo_id, &parent_dir, &user, &token_type, &err_msg) < 0) {
+    if (check_access_token (token, url_op, &repo_id, &parent_dir, &user,
+                            &token_type, &ignore_replace, &err_msg) < 0) {
         error_code = EVHTP_RES_FORBIDDEN;
         goto err;
     }
@@ -2729,6 +2734,7 @@ upload_headers_cb (evhtp_request_t *req, evhtp_headers_t *hdr, void *arg)
     fsm->boundary = boundary;
     fsm->repo_id = repo_id;
     fsm->parent_dir = parent_dir;
+    fsm->ignore_replace = ignore_replace;
     fsm->user = user;
     fsm->token_type = token_type;
     fsm->rstart = rstart;

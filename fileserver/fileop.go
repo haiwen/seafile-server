@@ -1178,16 +1178,17 @@ func packFiles(ar *zip.Writer, dirent *fsmgr.SeafDirent, repo *repomgr.Repo, par
 }
 
 type recvData struct {
-	parentDir   string
-	tokenType   string
-	repoID      string
-	user        string
-	rstart      int64
-	rend        int64
-	fsize       int64
-	fileNames   []string
-	files       []string
-	fileHeaders []*multipart.FileHeader
+	parentDir     string
+	ignoreReplace bool
+	tokenType     string
+	repoID        string
+	user          string
+	rstart        int64
+	rend          int64
+	fsize         int64
+	fileNames     []string
+	files         []string
+	fileHeaders   []*multipart.FileHeader
 }
 
 func uploadAPICB(rsp http.ResponseWriter, r *http.Request) *appError {
@@ -1251,6 +1252,23 @@ func normalizeUTF8Path(p string) string {
 	return string(newPath)
 }
 
+func (fsm *recvData) uploadReplace(r *http.Request) (bool, *appError) {
+	if fsm.ignoreReplace {
+		return false, nil
+	}
+
+	replaceStr := r.FormValue("replace")
+	if replaceStr == "" {
+		return false, nil
+	}
+
+	replace, err := strconv.ParseInt(replaceStr, 10, 64)
+	if err != nil || (replace != 0 && replace != 1) {
+		return false, &appError{nil, "Invalid argument replace.\n", http.StatusBadRequest}
+	}
+	return replace == 1, nil
+}
+
 func doUpload(rsp http.ResponseWriter, r *http.Request, fsm *recvData, isAjax bool) *appError {
 	setAccessControl(rsp)
 
@@ -1262,17 +1280,9 @@ func doUpload(rsp http.ResponseWriter, r *http.Request, fsm *recvData, isAjax bo
 	repoID := fsm.repoID
 	user := fsm.user
 
-	replaceStr := r.FormValue("replace")
-	var replaceExisted bool
-	if replaceStr != "" {
-		replace, err := strconv.ParseInt(replaceStr, 10, 64)
-		if err != nil || (replace != 0 && replace != 1) {
-			msg := "Invalid argument replace.\n"
-			return &appError{nil, msg, http.StatusBadRequest}
-		}
-		if replace == 1 {
-			replaceExisted = true
-		}
+	replaceExisted, appErr := fsm.uploadReplace(r)
+	if appErr != nil {
+		return appErr
 	}
 
 	parentDir := normalizeUTF8Path(r.FormValue("parent_dir"))
@@ -1787,6 +1797,7 @@ func parseUploadHeaders(r *http.Request) (*recvData, *appError) {
 			return nil, &appError{err, "", http.StatusInternalServerError}
 		}
 		fsm.parentDir = parentDir
+		fsm.ignoreReplace, _ = obj["ignore_replace"].(bool)
 	}
 
 	fsm.tokenType = accessInfo.op
@@ -3591,17 +3602,9 @@ func doUploadBlks(rsp http.ResponseWriter, r *http.Request, fsm *recvData) *appE
 	repoID := fsm.repoID
 	user := fsm.user
 
-	replaceStr := r.FormValue("replace")
-	var replaceExisted bool
-	if replaceStr != "" {
-		replace, err := strconv.ParseInt(replaceStr, 10, 64)
-		if err != nil || (replace != 0 && replace != 1) {
-			msg := "Invalid argument replace.\n"
-			return &appError{nil, msg, http.StatusBadRequest}
-		}
-		if replace == 1 {
-			replaceExisted = true
-		}
+	replaceExisted, appErr := fsm.uploadReplace(r)
+	if appErr != nil {
+		return appErr
 	}
 
 	parentDir := normalizeUTF8Path(r.FormValue("parent_dir"))
