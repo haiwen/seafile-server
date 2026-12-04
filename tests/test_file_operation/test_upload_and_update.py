@@ -1,5 +1,6 @@
 import pytest
 import requests
+import json
 import os
 import time
 from tests.config import USER
@@ -276,6 +277,50 @@ def test_ajax(repo):
     time.sleep(1)
     del_repo_files(repo.id)
     del_local_files()
+
+@pytest.mark.parametrize('endpoint', ['upload-api', 'upload-blks-api'])
+@pytest.mark.parametrize('ignore_replace,replace', [
+    (True, '1'),
+    (True, '2'),
+    (False, '1'),
+    (None, '1'),
+])
+def test_upload_ignore_replace(repo, endpoint, ignore_replace, replace):
+    def upload(endpoint, token_options, fields, params):
+        token = api.get_fileserver_access_token(
+            repo.id, json.dumps(token_options), 'upload', USER, False)
+        url = 'http://127.0.0.1:8082/{}/{}'.format(endpoint, token)
+        encoder = MultipartEncoder(fields=fields)
+        response = requests.post(url, params=params, data=encoder,
+                                 headers={'Content-Type': encoder.content_type},
+                                 timeout=30)
+        assert response.status_code == 200, response.text
+
+    token_options = {'parent_dir': '/'}
+    upload('upload-api', token_options, {
+        'parent_dir': '/',
+        'file': (file_name, b'original content', 'application/octet-stream'),
+    }, {})
+    original_id = api.get_dirent_by_path(repo.id, '/' + file_name).id
+    assert original_id != file_id
+
+    if ignore_replace is not None:
+        token_options['ignore_replace'] = ignore_replace
+    fields = {'parent_dir': '/', 'replace': replace}
+    params = {}
+    if endpoint == 'upload-blks-api':
+        fields.update(file_name=file_name, file_size='0', blockids='[]')
+        params['commitonly'] = '1'
+    else:
+        fields['file'] = (file_name, b'', 'application/octet-stream')
+    upload(endpoint, token_options, fields, params)
+
+    if ignore_replace:
+        assert api.get_dirent_by_path(repo.id, '/' + file_name).id == original_id
+        assert api.get_dirent_by_path(repo.id, '/' + file_name_not_replaced).id == file_id
+    else:
+        assert api.get_dirent_by_path(repo.id, '/' + file_name).id == file_id
+
 
 def test_api(repo):
     create_test_file()
