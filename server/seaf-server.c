@@ -14,6 +14,9 @@
 #include <errno.h>
 #include <getopt.h>
 #include <signal.h>
+#include <sysexits.h>
+#include <sys/stat.h>
+#include <time.h>
 
 #include <glib.h>
 #include <glib-object.h>
@@ -33,6 +36,22 @@ SeafileSession *seaf;
 char *pidfile = NULL;
 
 static const char *short_options = "hvc:d:l:fP:D:F:p:tr:";
+
+#define LOG_RETENTION_DAYS 7
+
+typedef struct {
+    char *path;
+    int (*reopen) (const char *path);
+    GDate day;
+    gboolean needs_reopen;
+} DailyLog;
+
+static DailyLog main_log;
+
+static void track_daily_log (DailyLog *log, const char *path,
+                             int (*reopen) (const char *path));
+static gboolean rotate_daily_log (DailyLog *log, const GDate *today);
+
 static struct option long_options[] = {
     { "help", no_argument, NULL, 'h', },
     { "version", no_argument, NULL, 'v', },
@@ -1087,22 +1106,221 @@ static void start_rpc_service (const char *seafile_dir,
     }
 }
 
-static struct event sigusr1;
+static struct event log_rotation_timer;
 
-static void sigusr1Handler (int fd, short event, void *user_data)
+static void
+track_daily_log (DailyLog *log, const char *path, int (*reopen) (const char *))
 {
-    seafile_log_reopen ();
+    if (!path || strcmp (path, "-") == 0 ||
+        g_strcmp0 (g_getenv ("SEAFILE_LOG_TO_STDOUT"), "true") == 0)
+        return;
+
+    /* Read the mtime before opening the log, to catch up after downtime.
+     * Special paths such as /dev/null and symlinks are not rotated. */
+    GStatBuf info;
+    gboolean exists = g_lstat (path, &info) == 0;
+    if (exists && !S_ISREG (info.st_mode))
+        return;
+
+    log->path = g_strdup (path);
+    log->reopen = reopen;
+    g_date_set_time_t (&log->day, time (NULL));
+    if (exists && info.st_size > 0) {
+        GDate modified = {0};
+        g_date_set_time_t (&modified, info.st_mtime);
+        if (g_date_compare (&modified, &log->day) < 0)
+            log->day = modified;
+    }
+}
+
+static int
+reopen_main_log (const char *path)
+{
+    (void) path;
+    return seafile_log_reopen ();
 }
 
 static void
-set_signal_handlers (SeafileSession *session)
+format_log_day (const GDate *day, char buf[11])
+{
+    g_snprintf (buf, 11, "%04u-%02u-%02u", (unsigned) g_date_get_year (day),
+                (unsigned) g_date_get_month (day), (unsigned) g_date_get_day (day));
+}
+
+static char *
+log_archive_path (const char *path, const GDate *day)
+{
+    char date[11];
+    format_log_day (day, date);
+    for (unsigned seq = 0; seq <= 1000; ++seq) {
+        char *archive = seq ? g_strdup_printf ("%s.%s.%06u", path, date, seq)
+                           : g_strdup_printf ("%s.%s", path, date);
+        GStatBuf info;
+        if (g_lstat (archive, &info) < 0) {
+            if (errno == ENOENT)
+                return archive;
+            g_free (archive);
+            return NULL;
+        }
+        g_free (archive);
+    }
+    return NULL;
+}
+
+static gboolean
+rotate_daily_log (DailyLog *log, const GDate *today)
+{
+    if (!log->path || (!log->needs_reopen && g_date_compare (&log->day, today) == 0))
+        return TRUE;
+
+    char *archive = NULL;
+    GStatBuf info;
+    if (!log->needs_reopen) {
+        if (g_lstat (log->path, &info) < 0 || !S_ISREG (info.st_mode)) {
+            seaf_warning ("Cannot rotate log %s: expected a regular file\n", log->path);
+            return FALSE;
+        }
+        archive = log_archive_path (log->path, &log->day);
+        if (!archive || g_rename (log->path, archive) < 0) {
+            seaf_warning ("Failed to archive log %s\n", log->path);
+            g_free (archive);
+            return FALSE;
+        }
+    }
+
+    /* Reopen may report an error closing the old stream after the new one has
+     * already been installed. Roll back only if it did not open a new file. */
+    if (log->reopen (log->path) < 0 && g_stat (log->path, &info) < 0) {
+        log->needs_reopen = !archive || g_rename (archive, log->path) < 0;
+        g_free (archive);
+        return FALSE;
+    }
+    g_free (archive);
+    log->day = *today;
+    log->needs_reopen = FALSE;
+    return TRUE;
+}
+
+static gboolean
+is_expired_archive (const char *suffix, const char cutoff[11])
+{
+    size_t len = strlen (suffix);
+    if (len != 10 && len != 17)
+        return FALSE;
+    if (len == 17 && (suffix[10] != '.' ||
+                      strspn (suffix + 11, "0123456789") != 6 ||
+                      strcmp (suffix + 11, "000000") == 0))
+        return FALSE;
+
+    unsigned year, month, day;
+    if (sscanf (suffix, "%4u-%2u-%2u", &year, &month, &day) != 3 ||
+        day > 31 || month > 12 || year > 9999 ||
+        !g_date_valid_dmy (day, month, year))
+        return FALSE;
+
+    GDate date = {0};
+    char formatted[11];
+    g_date_set_dmy (&date, day, month, year);
+    format_log_day (&date, formatted);
+    return strncmp (suffix, formatted, 10) == 0 && strcmp (formatted, cutoff) < 0;
+}
+
+static gboolean
+prune_daily_log (const DailyLog *log, const char cutoff[11])
+{
+    char *dir = g_path_get_dirname (log->path);
+    GError *error = NULL;
+    GDir *entries = g_dir_open (dir, 0, &error);
+    gboolean ok = entries != NULL;
+    if (entries) {
+        char *base = g_path_get_basename (log->path);
+        char *prefix = g_strconcat (base, ".", NULL);
+        const char *name;
+        while ((name = g_dir_read_name (entries)) != NULL) {
+            if (!g_str_has_prefix (name, prefix) ||
+                !is_expired_archive (name + strlen (prefix), cutoff))
+                continue;
+            char *path = g_build_filename (dir, name, NULL);
+            GStatBuf info;
+            if (g_lstat (path, &info) == 0 && S_ISREG (info.st_mode) &&
+                g_unlink (path) < 0 && errno != ENOENT) {
+                seaf_warning ("Failed to prune log %s: %s\n", path, strerror (errno));
+                ok = FALSE;
+            }
+            g_free (path);
+        }
+        g_free (prefix);
+        g_free (base);
+        g_dir_close (entries);
+    } else {
+        seaf_warning ("Failed to scan log directory %s: %s\n", dir, error->message);
+        g_clear_error (&error);
+    }
+    g_free (dir);
+    return ok;
+}
+
+static time_t
+next_log_day (time_t now, const GDate *today)
+{
+    /* Find the first second of the next local day. This also handles clocks
+     * that skip midnight, without assuming a day is exactly 24 hours. */
+    time_t lo = now, hi = now + 36 * 60 * 60;
+    while (hi - lo > 1) {
+        time_t mid = lo + (hi - lo) / 2;
+        GDate day = {0};
+        g_date_set_time_t (&day, mid);
+        if (g_date_compare (&day, today) <= 0)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return hi;
+}
+
+static void
+maintain_daily_logs (int fd, short event, void *user_data)
+{
+    (void) fd;
+    (void) event;
+    (void) user_data;
+
+    time_t now = time (NULL);
+    GDate today = {0};
+    g_date_set_time_t (&today, now);
+    GDate oldest = today;
+    g_date_subtract_days (&oldest, LOG_RETENTION_DAYS);
+    char cutoff[11];
+    format_log_day (&oldest, cutoff);
+
+    DailyLog *logs[] = { &main_log };
+    gboolean retry = FALSE, active = FALSE;
+    for (unsigned i = 0; i < G_N_ELEMENTS (logs); ++i) {
+        DailyLog *log = logs[i];
+        if (!log->path)
+            continue;
+        active = TRUE;
+        if (!rotate_daily_log (log, &today) || !prune_daily_log (log, cutoff))
+            retry = TRUE;
+    }
+
+    if (active) {
+        time_t next = next_log_day (now, &today);
+        if (retry)
+            next = MIN (next, now + 60);
+        struct timeval delay = { .tv_sec = MAX (0, next - time (NULL)) };
+        if (evtimer_add (&log_rotation_timer, &delay) < 0)
+            seaf_warning ("Failed to schedule log rotation\n");
+    }
+}
+
+static void
+set_signal_handlers (void)
 {
 #ifndef WIN32
     signal (SIGPIPE, SIG_IGN);
-
-    /* design as reopen log */
-    event_set(&sigusr1, SIGUSR1, EV_SIGNAL | EV_PERSIST, sigusr1Handler, NULL);
-    event_add(&sigusr1, NULL);
+    /* Rotation is internal; old deployments may still send SIGUSR1. */
+    signal (SIGUSR1, SIG_IGN);
 #endif
 }
 
@@ -1324,9 +1542,21 @@ main (int argc, char **argv)
     if (logfile == NULL)
         logfile = g_build_filename (seafile_dir, "seafile.log", NULL);
 
+    if (!repo_id && strcmp (logfile, "-") != 0) {
+        char *path = ccnet_expand_path (logfile);
+        track_daily_log (&main_log, path, reopen_main_log);
+        g_free (path);
+    }
+    if (main_log.path)
+        seafile_log_enable_reopen_lock ();
     if (seafile_log_init (logfile, "info", "debug", "seaf-server") < 0) {
         seaf_warning ("Failed to init log.\n");
         exit (1);
+    }
+    if (main_log.path) {
+        GDate today = {0};
+        g_date_set_time_t (&today, time (NULL));
+        rotate_daily_log (&main_log, &today);
     }
 
     event_init ();
@@ -1352,7 +1582,7 @@ main (int argc, char **argv)
     set_syslog_config (seaf->config);
 #endif
 
-    set_signal_handlers (seaf);
+    set_signal_handlers ();
 
     /* Create pid file before connecting to database.
      * Connecting to database and creating tables may take long if the db
@@ -1383,6 +1613,8 @@ main (int argc, char **argv)
     /* Create a system default repo to contain the tutorial file. */
     schedule_create_system_default_repo (seaf);
 
+    evtimer_set (&log_rotation_timer, maintain_daily_logs, NULL);
+    maintain_daily_logs (0, 0, NULL);
     event_dispatch ();
 
     return 0;

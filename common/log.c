@@ -21,6 +21,8 @@ static char *logfile;
 static FILE *logfp;
 static gboolean log_to_stdout = FALSE;
 static char *app_name;
+static gboolean lock_log_stream;
+G_LOCK_DEFINE_STATIC (log_stream);
 
 #ifndef WIN32
 #ifdef SEAFILE_SERVER
@@ -63,17 +65,19 @@ seafile_log (const gchar *log_domain, GLogLevelFlags log_level,
     if (log_level > seafile_log_level)
         return;
 
-    if (log_to_stdout) {
-        char name_buf[32] = {0};
-        snprintf(name_buf, sizeof(name_buf), "[%s] ", app_name);
-        fputs (name_buf, logfp);
-    }
-
     t = time(NULL);
     tm = localtime(&t);
     len = strftime (buf, 1024, "[%Y-%m-%d %H:%M:%S] ", tm);
     g_return_if_fail (len < 1024);
-    if (logfp) {    
+
+    if (lock_log_stream)
+        G_LOCK (log_stream);
+    if (logfp) {
+        if (log_to_stdout) {
+            char name_buf[32] = {0};
+            snprintf (name_buf, sizeof(name_buf), "[%s] ", app_name);
+            fputs (name_buf, logfp);
+        }
         fputs (buf, logfp);
         if (log_level == G_LOG_LEVEL_DEBUG)
             fputs ("[DEBUG] ", logfp);
@@ -86,6 +90,8 @@ seafile_log (const gchar *log_domain, GLogLevelFlags log_level,
         fputs (message, logfp);
         fflush (logfp);
     }
+    if (lock_log_stream)
+        G_UNLOCK (log_stream);
 
 #ifndef WIN32
 #ifdef SEAFILE_SERVER
@@ -111,6 +117,9 @@ ccnet_log (const gchar *log_domain, GLogLevelFlags log_level,
     tm = localtime(&t);
     len = strftime (buf, 1024, "[%x %X] ", tm);
     g_return_if_fail (len < 1024);
+
+    if (lock_log_stream)
+        G_LOCK (log_stream);
     if (logfp) {
         fputs (buf, logfp);
         if (log_level == G_LOG_LEVEL_DEBUG)
@@ -124,6 +133,8 @@ ccnet_log (const gchar *log_domain, GLogLevelFlags log_level,
         fputs (message, logfp);
         fflush (logfp);
     }
+    if (lock_log_stream)
+        G_UNLOCK (log_stream);
 
 #ifndef WIN32
 #ifdef SEAFILE_SERVER
@@ -179,8 +190,15 @@ seafile_log_init (const char *_logfile, const char *ccnet_debug_level_str,
     return 0;
 }
 
+/* Opt in before initialization. The controller still reopens from a signal handler. */
+void
+seafile_log_enable_reopen_lock (void)
+{
+    lock_log_stream = TRUE;
+}
+
 int
-seafile_log_reopen ()
+seafile_log_reopen (void)
 {
     FILE *fp, *oldfp;
 
@@ -192,11 +210,14 @@ seafile_log_reopen ()
         return -1;
     }
 
-    //TODO: check file's health
-
+    if (lock_log_stream)
+        G_LOCK (log_stream);
     oldfp = logfp;
     logfp = fp;
-    if (fclose(oldfp) < 0) {
+    if (lock_log_stream)
+        G_UNLOCK (log_stream);
+
+    if (oldfp && fclose (oldfp) < 0) {
         seaf_message ("Failed to close file %s\n", logfile);
         return -1;
     }
