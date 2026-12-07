@@ -1209,7 +1209,7 @@ func checkDirCB(ctx context.Context, baseDir string, dirs []*fsmgr.SeafDirent, d
 
 func includeInvalidPath(baseCommit, newCommit *commitmgr.Commit) bool {
 	var results []*diff.DiffEntry
-	if err := diff.DiffCommits(baseCommit, newCommit, &results, true); err != nil {
+	if err := diff.DiffCommits(baseCommit, newCommit, &results, false); err != nil {
 		log.Infof("Failed to diff commits: %v", err)
 		return false
 	}

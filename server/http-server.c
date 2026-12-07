@@ -1268,7 +1268,7 @@ include_invalid_path (SeafCommit *base_commit, SeafCommit *new_commit) {
     GList *diff_entries = NULL;
     gboolean ret = FALSE;
 
-    int rc = diff_commits (base_commit, new_commit, &diff_entries, TRUE);
+    int rc = diff_commits (base_commit, new_commit, &diff_entries, FALSE);
     if (rc < 0) {
         seaf_warning ("Failed to check invalid path.\n");
         return FALSE;
