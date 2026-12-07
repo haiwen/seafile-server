@@ -35,7 +35,7 @@ import (
 
 var dataDir, absDataDir string
 var centralDir string
-var logFile, absLogFile string
+var logFile string
 var rpcPipePath string
 var pidFilePath string
 
@@ -223,7 +223,6 @@ func main() {
 			if err != nil {
 				log.Fatalf("Failed to convert log file path to absolute path: %v", err)
 			}
-			logDir = filepath.Dir(mainLogPath)
 		}
 		mainLog, err = utils.OpenDailyLog(mainLogPath, os.Stderr)
 		if err != nil {
