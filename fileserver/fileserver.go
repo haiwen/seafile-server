@@ -35,10 +35,9 @@ import (
 
 var dataDir, absDataDir string
 var centralDir string
-var logFile, absLogFile string
+var logFile string
 var rpcPipePath string
 var pidFilePath string
-var logFp *os.File
 
 var seafileDB, ccnetDB *sql.DB
 
@@ -214,33 +213,23 @@ func main() {
 		log.Fatalf("Failed to convert seafile data dir to absolute path: %v.", err)
 	}
 
-	if logToStdout {
-		// Use default output (StdOut)
-	} else if logFile == "" {
-		absLogFile = filepath.Join(absDataDir, "fileserver.log")
-		fp, err := os.OpenFile(absLogFile, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0644)
-		if err != nil {
-			log.Fatalf("Failed to open or create log file: %v", err)
+	logDir := absDataDir
+	var mainLogPath string
+	var mainLog io.Writer
+	if !logToStdout && logFile != "-" {
+		mainLogPath = filepath.Join(logDir, "fileserver.log")
+		if logFile != "" {
+			mainLogPath, err = filepath.Abs(logFile)
+			if err != nil {
+				log.Fatalf("Failed to convert log file path to absolute path: %v", err)
+			}
 		}
-		logFp = fp
-		log.SetOutput(fp)
-	} else if logFile != "-" {
-		absLogFile, err = filepath.Abs(logFile)
+		mainLog, err = utils.OpenDailyLog(mainLogPath, os.Stderr)
 		if err != nil {
-			log.Fatalf("Failed to convert log file path to absolute path: %v", err)
+			log.Fatalf("Failed to open log %s: %v", mainLogPath, err)
 		}
-		fp, err := os.OpenFile(absLogFile, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0644)
-		if err != nil {
-			log.Fatalf("Failed to open or create log file: %v", err)
-		}
-		logFp = fp
-		log.SetOutput(fp)
+		log.SetOutput(mainLog)
 	}
-
-	if absLogFile != "" && !logToStdout {
-		utils.Dup(int(logFp.Fd()), int(os.Stderr.Fd()))
-	}
-	// When logFile is "-", use default output (StdOut)
 
 	if err := option.LoadSeahubConfig(); err != nil {
 		log.Fatalf("Failed to read seahub config: %v", err)
@@ -285,7 +274,6 @@ func main() {
 	router := newHTTPRouter()
 
 	go handleSignals()
-	go handleUser1Signal()
 
 	log.Print("Seafile file server started.")
 
@@ -306,34 +294,6 @@ func handleSignals() {
 	metrics.Stop()
 	removePidfile(pidFilePath)
 	os.Exit(0)
-}
-
-func handleUser1Signal() {
-	signalChan := make(chan os.Signal, 1)
-	signal.Notify(signalChan, syscall.SIGUSR1)
-
-	for {
-		<-signalChan
-		logRotate()
-	}
-}
-
-func logRotate() {
-	if logToStdout {
-		return
-	}
-	// reopen fileserver log
-	fp, err := os.OpenFile(absLogFile, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0644)
-	if err != nil {
-		log.Fatalf("Failed to reopen fileserver log: %v", err)
-	}
-	log.SetOutput(fp)
-	if logFp != nil {
-		logFp.Close()
-		logFp = fp
-	}
-
-	utils.Dup(int(logFp.Fd()), int(os.Stderr.Fd()))
 }
 
 var rpcclient *searpc.Client
