@@ -1442,6 +1442,11 @@ update_api_cb(evhtp_request_t *req, void *arg)
     if (!check_parent_dir (req, fsm->repo_id, parent_dir))
         goto out;
 
+    if (fsm->parent_dir && !is_parent_matched (fsm->parent_dir, parent_dir)){
+        error_code = ERROR_FORBIDDEN;
+        goto out;
+    }
+
     if (!check_tmp_file_list (fsm->files, &error_code))
         goto out;
 
@@ -1542,6 +1547,11 @@ update_blks_api_cb(evhtp_request_t *req, void *arg)
 
     if (!check_parent_dir (req, fsm->repo_id, parent_dir))
         goto out;
+
+    if (fsm->parent_dir && !is_parent_matched (fsm->parent_dir, parent_dir)){
+        error_code = ERROR_FORBIDDEN;
+        goto out;
+    }
 
     int rc = 0;
     /* if (!commitonly_str) { */
@@ -1823,6 +1833,11 @@ update_ajax_cb(evhtp_request_t *req, void *arg)
 
     if (!check_parent_dir (req, fsm->repo_id, parent_dir))
         goto out;
+
+    if (fsm->parent_dir && !is_parent_matched (fsm->parent_dir, parent_dir)){
+        error_code = ERROR_FORBIDDEN;
+        goto out;
+    }
 
     if (!check_tmp_file_list (fsm->files, &error_code))
         goto out;
