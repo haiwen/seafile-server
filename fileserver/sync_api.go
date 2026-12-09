@@ -488,22 +488,24 @@ func recvFSCB(rsp http.ResponseWriter, r *http.Request) *appError {
 			return &appError{nil, msg, http.StatusBadRequest}
 		}
 
-		if len(fsBuf) < int(44+objSize) {
+		if uint64(objSize) > uint64(len(fsBuf)-44) {
 			msg := "Request body size invalid"
 			return &appError{nil, msg, http.StatusBadRequest}
 		}
 
+		end := 44 + int(objSize)
+
 		if exists, _ := fsmgr.Exists(storeID, objID); exists {
-			fsBuf = fsBuf[44+objSize:]
+			fsBuf = fsBuf[end:]
 			continue
 		}
 
-		objBuffer := bytes.NewBuffer(fsBuf[44 : 44+objSize])
+		objBuffer := bytes.NewBuffer(fsBuf[44:end])
 		if err := fsmgr.WriteRaw(storeID, objID, objBuffer); err != nil {
 			err := fmt.Errorf("Failed to write fs obj %s:%s : %v", storeID, objID, err)
 			return &appError{err, "", http.StatusInternalServerError}
 		}
-		fsBuf = fsBuf[44+objSize:]
+		fsBuf = fsBuf[end:]
 	}
 	if len(fsBuf) == 0 {
 		rsp.WriteHeader(http.StatusOK)
