@@ -1916,7 +1916,7 @@ func postMultiFiles(rsp http.ResponseWriter, r *http.Request, repoID, parentDir,
 	var sizes []int64
 	if fsm.rstart >= 0 {
 		for _, filePath := range files {
-			id, size, err := indexBlocks(r.Context(), repo.StoreID, repo.Version, filePath, nil, cryptKey)
+			id, size, err := indexBlocks(context.Background(), repo.StoreID, repo.Version, filePath, nil, cryptKey)
 			if err != nil {
 				if !errors.Is(err, context.Canceled) {
 					err := fmt.Errorf("failed to index blocks: %v", err)
@@ -1929,7 +1929,7 @@ func postMultiFiles(rsp http.ResponseWriter, r *http.Request, repoID, parentDir,
 		}
 	} else {
 		for _, handler := range fsm.fileHeaders {
-			id, size, err := indexBlocks(r.Context(), repo.StoreID, repo.Version, "", handler, cryptKey)
+			id, size, err := indexBlocks(context.Background(), repo.StoreID, repo.Version, "", handler, cryptKey)
 			if err != nil {
 				if !errors.Is(err, context.Canceled) {
 					err := fmt.Errorf("failed to index blocks: %v", err)
@@ -3460,7 +3460,7 @@ func putFile(rsp http.ResponseWriter, r *http.Request, repoID, parentDir, user, 
 	var size int64
 	if fsm.rstart >= 0 {
 		filePath := files[0]
-		id, fileSize, err := indexBlocks(r.Context(), repo.StoreID, repo.Version, filePath, nil, cryptKey)
+		id, fileSize, err := indexBlocks(context.Background(), repo.StoreID, repo.Version, filePath, nil, cryptKey)
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
 				err := fmt.Errorf("failed to index blocks: %w", err)
@@ -3472,7 +3472,7 @@ func putFile(rsp http.ResponseWriter, r *http.Request, repoID, parentDir, user, 
 		size = fileSize
 	} else {
 		handler := fsm.fileHeaders[0]
-		id, fileSize, err := indexBlocks(r.Context(), repo.StoreID, repo.Version, "", handler, cryptKey)
+		id, fileSize, err := indexBlocks(context.Background(), repo.StoreID, repo.Version, "", handler, cryptKey)
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
 				err := fmt.Errorf("failed to index blocks: %w", err)
