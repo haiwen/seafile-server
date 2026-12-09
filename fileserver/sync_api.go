@@ -488,7 +488,7 @@ func recvFSCB(rsp http.ResponseWriter, r *http.Request) *appError {
 			return &appError{nil, msg, http.StatusBadRequest}
 		}
 
-		if len(fsBuf) < int(44+objSize) {
+		if uint64(objSize) > uint64(len(fsBuf)-44) {
 			msg := "Request body size invalid"
 			return &appError{nil, msg, http.StatusBadRequest}
 		}
