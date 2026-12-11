@@ -969,15 +969,13 @@ func ReturnFSVerifier(v *FSVerifier) {
 	fsVerifierPool.Put(v)
 }
 
-const (
-	// Limit the max size of FS content to prevent attempts to decompress malformed FS objects.
-	fsContentLimit = 128 * 1024 * 1024
-)
+// Limit the uncompressed size of an FS object.
+const fsContentLimit = 128 * 1024 * 1024
 
 // Verify verifies that compressed is a valid zlib stream whose
-// uncompressed SHA-1 equals objID.
+// uncompressed content is within fsContentLimit and has SHA-1 equal to objID.
 func (v *FSVerifier) Verify(objID string, compressed []byte) error {
-	if len(compressed) == 0 || len(compressed) > fsContentLimit {
+	if len(compressed) == 0 {
 		return errors.New("invalid fs object")
 	}
 
@@ -996,11 +994,16 @@ func (v *FSVerifier) Verify(objID string, compressed []byte) error {
 
 	v.hasher.Reset()
 
-	if _, err := io.CopyBuffer(v.hasher, v.zr, v.buf[:]); err != nil {
+	// Read one extra byte to distinguish an oversized object from a stream
+	// that ends exactly at the limit and still needs its checksum checked.
+	n, err := io.CopyBuffer(v.hasher, io.LimitReader(v.zr, fsContentLimit+1), v.buf[:])
+	v.zr.Close()
+	if err != nil {
 		return err
 	}
-
-	v.zr.Close()
+	if n > fsContentLimit {
+		return errors.New("uncompressed fs object exceeds size limit")
+	}
 
 	hex.Encode(v.hexBuf[:], v.hasher.Sum(v.sumBuf[:0]))
 	if string(v.hexBuf[:]) != objID {
