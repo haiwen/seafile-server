@@ -6,7 +6,9 @@ import (
 	"compress/zlib"
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"path/filepath"
 	"strings"
@@ -935,4 +937,78 @@ func GetDirentByPath(repoID, rootID, rpath string) (*SeafDirent, error) {
 	}
 
 	return nil, ErrPathNoExist
+}
+
+type FSVerifier struct {
+	zr     io.ReadCloser
+	br     bytes.Reader
+	hasher hash.Hash
+	buf    [32 * 1024]byte
+	sumBuf [sha1.Size]byte
+	hexBuf [40]byte
+}
+
+var fsVerifierPool = sync.Pool{
+	New: func() interface{} {
+		return &FSVerifier{
+			hasher: sha1.New(),
+		}
+	},
+}
+
+func GetFSVerifier() *FSVerifier {
+	return fsVerifierPool.Get().(*FSVerifier)
+}
+
+func ReturnFSVerifier(v *FSVerifier) {
+	if v == nil {
+		return
+	}
+
+	v.br.Reset(nil)
+	fsVerifierPool.Put(v)
+}
+
+// Limit the uncompressed size of an FS object.
+const fsContentLimit = 128 * 1024 * 1024
+
+// Verify verifies that compressed is a valid zlib stream whose
+// uncompressed content is within fsContentLimit and has SHA-1 equal to objID.
+func (v *FSVerifier) Verify(objID string, compressed []byte) error {
+	if len(compressed) == 0 {
+		return errors.New("invalid fs object")
+	}
+
+	v.br.Reset(compressed)
+	if v.zr == nil {
+		zr, err := zlib.NewReader(&v.br)
+		if err != nil {
+			return err
+		}
+		v.zr = zr
+	} else {
+		if err := v.zr.(zlib.Resetter).Reset(&v.br, nil); err != nil {
+			return err
+		}
+	}
+
+	v.hasher.Reset()
+
+	// Read one extra byte to distinguish an oversized object from a stream
+	// that ends exactly at the limit and still needs its checksum checked.
+	n, err := io.CopyBuffer(v.hasher, io.LimitReader(v.zr, fsContentLimit+1), v.buf[:])
+	v.zr.Close()
+	if err != nil {
+		return err
+	}
+	if n > fsContentLimit {
+		return errors.New("uncompressed fs object exceeds size limit")
+	}
+
+	hex.Encode(v.hexBuf[:], v.hasher.Sum(v.sumBuf[:0]))
+	if string(v.hexBuf[:]) != objID {
+		return fmt.Errorf("fs object id doesn't match content: expected %s, got %s", objID, string(v.hexBuf[:]))
+	}
+
+	return nil
 }

@@ -474,6 +474,9 @@ func recvFSCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return &appError{nil, err.Error(), http.StatusBadRequest}
 	}
 
+	verifier := fsmgr.GetFSVerifier()
+	defer fsmgr.ReturnFSVerifier(verifier)
+
 	for len(fsBuf) > 44 {
 		objID := string(fsBuf[:40])
 		if !utils.IsObjectIDValid(objID) {
@@ -481,29 +484,31 @@ func recvFSCB(rsp http.ResponseWriter, r *http.Request) *appError {
 			return &appError{nil, msg, http.StatusBadRequest}
 		}
 
-		var objSize uint32
-		sizeBuffer := bytes.NewBuffer(fsBuf[40:44])
-		if err := binary.Read(sizeBuffer, binary.BigEndian, &objSize); err != nil {
-			msg := fmt.Sprintf("Failed to read fs obj size: %v", err)
-			return &appError{nil, msg, http.StatusBadRequest}
-		}
-
-		if len(fsBuf) < int(44+objSize) {
+		objSize := binary.BigEndian.Uint32(fsBuf[40:44])
+		if objSize == 0 || uint64(objSize) > uint64(len(fsBuf)-44) {
 			msg := "Request body size invalid"
 			return &appError{nil, msg, http.StatusBadRequest}
 		}
+		end := 44 + uint64(objSize)
 
 		if exists, _ := fsmgr.Exists(storeID, objID); exists {
-			fsBuf = fsBuf[44+objSize:]
+			fsBuf = fsBuf[end:]
 			continue
 		}
 
-		objBuffer := bytes.NewBuffer(fsBuf[44 : 44+objSize])
+		objData := fsBuf[44:end]
+		if err := verifier.Verify(objID, objData); err != nil {
+			log.Warnf("Failed to verify fs obj %.8s:%s: %v", storeID, objID, err)
+			msg := fmt.Sprintf("Invalid fs obj %s", objID)
+			return &appError{nil, msg, http.StatusBadRequest}
+		}
+
+		objBuffer := bytes.NewReader(objData)
 		if err := fsmgr.WriteRaw(storeID, objID, objBuffer); err != nil {
 			err := fmt.Errorf("Failed to write fs obj %s:%s : %v", storeID, objID, err)
 			return &appError{err, "", http.StatusInternalServerError}
 		}
-		fsBuf = fsBuf[44+objSize:]
+		fsBuf = fsBuf[end:]
 	}
 	if len(fsBuf) == 0 {
 		rsp.WriteHeader(http.StatusOK)
@@ -814,6 +819,11 @@ func putSendBlockCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return appErr
 	}
 
+	if !utils.IsObjectIDValid(blockID) {
+		msg := fmt.Sprintf("Block id %s is invalid", blockID)
+		return &appError{nil, msg, http.StatusBadRequest}
+	}
+
 	storeID, err := getRepoStoreID(repoID)
 	if err != nil {
 		err := fmt.Errorf("Failed to get repo store id by repo id %s: %v", repoID, err)
@@ -824,7 +834,12 @@ func putSendBlockCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return nil
 	}
 
-	if err := blockmgr.Write(storeID, blockID, r.Body); err != nil {
+	reader := blockmgr.NewBlockReader(r.Body, blockID)
+	if err := blockmgr.Write(storeID, blockID, reader); err != nil {
+		if errors.Is(err, blockmgr.ErrIDMismatch) {
+			log.Warnf("Failed to write block %.8s:%s: %v", storeID, blockID, err)
+			return &appError{nil, err.Error(), http.StatusBadRequest}
+		}
 		err := fmt.Errorf("Failed to write block %.8s:%s: %v", storeID, blockID, err)
 		return &appError{err, "", http.StatusInternalServerError}
 	}

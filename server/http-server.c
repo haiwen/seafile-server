@@ -2253,6 +2253,11 @@ put_send_block_cb (evhtp_request_t *req, void *arg)
         goto out;
     }
 
+    if (!is_object_id_valid (block_id)) {
+        evhtp_send_reply (req, EVHTP_RES_BADREQ);
+        goto out;
+    }
+
     store_id = get_repo_store_id (htp_server, repo_id);
     if (!store_id) {
         evhtp_send_reply (req, EVHTP_RES_SERVERR);
@@ -2260,7 +2265,7 @@ put_send_block_cb (evhtp_request_t *req, void *arg)
     }
 
     int blk_len = evbuffer_get_length (req->buffer_in);
-    if (blk_len == 0) {
+    if (blk_len <= 0) {
         evhtp_send_reply (req, EVHTP_RES_BADREQ);
         goto out;
     }
@@ -2278,6 +2283,17 @@ put_send_block_cb (evhtp_request_t *req, void *arg)
     }
 
     evbuffer_remove (req->buffer_in, blk_con, blk_len);
+
+    unsigned char sha1[20];
+    char actual_id[41];
+    calculate_sha1 (sha1, (const char *)blk_con, blk_len);
+    rawdata_to_hex (sha1, actual_id, 20);
+    if (strcmp (actual_id, block_id) != 0) {
+        seaf_warning ("Block id %.8s:%s doesn't match actual id %s.\n",
+                      store_id, block_id, actual_id);
+        evhtp_send_reply (req, EVHTP_RES_BADREQ);
+        goto out;
+    }
 
     BlockHandle *blk_handle = NULL;
     blk_handle = seaf_block_manager_open_block (seaf->block_mgr,
@@ -2451,6 +2467,7 @@ post_recv_fs_cb (evhtp_request_t *req, void *arg)
     char *store_id = NULL;
     char *username = NULL;
     FsHdr *hdr = NULL;
+    ZlibStream *stream = NULL;
 
     int token_status = validate_token (htp_server, req, repo_id, &username, FALSE);
     if (token_status != EVHTP_RES_OK) {
@@ -2483,6 +2500,12 @@ post_recv_fs_cb (evhtp_request_t *req, void *arg)
         goto out;
     }
 
+    stream = seaf_zlib_stream_new ();
+    if (!stream) {
+        evhtp_send_reply (req, EVHTP_RES_SERVERR);
+        goto out;
+    }
+
     char obj_id[41];
     void *obj_con = NULL;
     guint32 con_len;
@@ -2505,7 +2528,7 @@ post_recv_fs_cb (evhtp_request_t *req, void *arg)
             break;
         }
 
-        if (con_len > (guint32)fs_con_len - sizeof(FsHdr)) {
+        if (con_len == 0 || con_len > (guint32)fs_con_len - sizeof(FsHdr)) {
             seaf_warning ("Bad fs object content size from %.8s:%s.\n",
                           repo_id, username);
             evhtp_send_reply (req, EVHTP_RES_BADREQ);
@@ -2523,6 +2546,15 @@ post_recv_fs_cb (evhtp_request_t *req, void *arg)
             fs_con_len -= (con_len + sizeof(FsHdr));
             g_free (obj_con);
             continue;
+        }
+
+        if (seaf_zlib_stream_verify (stream, (const guint8 *)obj_con,
+                                     con_len, obj_id) < 0) {
+            seaf_warning ("Fs object %.8s:%s id doesn't match content.\n",
+                          store_id, obj_id);
+            g_free (obj_con);
+            evhtp_send_reply (req, EVHTP_RES_BADREQ);
+            break;
         }
 
         if (seaf_obj_store_write_obj (seaf->fs_mgr->obj_store,
@@ -2544,6 +2576,7 @@ post_recv_fs_cb (evhtp_request_t *req, void *arg)
     }
 
 out:
+    seaf_zlib_stream_free (stream);
     g_free (store_id);
     g_free (hdr);
     g_free (username);
