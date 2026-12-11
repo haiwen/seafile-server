@@ -2478,6 +2478,9 @@ seaf_zlib_stream_free (ZlibStream *stream)
     g_free (stream);
 }
 
+// Limit the max size of FS content to prevent attempts to decompress malformed FS objects.
+#define FS_CONTENT_LIMIT (128*1024*1024)
+
 int
 seaf_zlib_stream_verify (ZlibStream *stream,
                          const guint8 *input,
@@ -2489,6 +2492,10 @@ seaf_zlib_stream_verify (ZlibStream *stream,
     unsigned char sha1[20];
     char actual_id[41];
     int ret;
+
+    if (inlen > FS_CONTENT_LIMIT) {
+        return -1;
+    }
 
     if (inflateReset (&stream->strm) != Z_OK)
         return -1;

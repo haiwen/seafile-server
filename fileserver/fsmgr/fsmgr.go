@@ -969,10 +969,15 @@ func ReturnFSVerifier(v *FSVerifier) {
 	fsVerifierPool.Put(v)
 }
 
+const (
+	// Limit the max size of FS content to prevent attempts to decompress malformed FS objects.
+	fsContentLimit = 128 * 1024 * 1024
+)
+
 // Verify verifies that compressed is a valid zlib stream whose
 // uncompressed SHA-1 equals objID.
 func (v *FSVerifier) Verify(objID string, compressed []byte) error {
-	if len(compressed) == 0 {
+	if len(compressed) == 0 || len(compressed) > fsContentLimit {
 		return errors.New("invalid fs object")
 	}
 
