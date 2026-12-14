@@ -265,6 +265,11 @@ create_group_common (CcnetGroupManager *mgr,
     const char *table_name = mgr->priv->table_name;
     int group_id = -1;
     CcnetDBTrans *trans = seaf_db_begin_transaction (db);
+    if (!trans) {
+        g_set_error (error, CCNET_DOMAIN, 0, "Failed to begin transaction");
+        g_string_free (sql, TRUE);
+        return -1;
+    }
 
     char *user_name_l = g_ascii_strdown (user_name, -1);
     
@@ -1040,7 +1045,9 @@ ccnet_group_manager_get_members_with_prefix (CcnetGroupManager *mgr,
     GList *ptr;
     CcnetGroup *group;
     GString *sql = g_string_new ("");
+    char *pattern = NULL;
     int id;
+    int rc;
 
     g_string_printf(sql, "SELECT group_id, user_name, is_staff FROM GroupUser "
                          "WHERE group_id IN (");
@@ -1056,16 +1063,25 @@ ccnet_group_manager_get_members_with_prefix (CcnetGroupManager *mgr,
             g_string_append_printf(sql, ", ");
     }
     g_string_append_printf(sql, ")");
-    if (prefix)
-        g_string_append_printf(sql, " AND user_name LIKE '%s%%'", prefix);
     g_list_free_full (groups, g_object_unref);
 
-    if (seaf_db_statement_foreach_row (db, sql->str,
-                                        get_ccnet_groupuser_cb, &group_users, 0) < 0) {
-        g_string_free(sql, TRUE);
+    if (prefix) {
+        pattern = g_strdup_printf ("%s%%", prefix);
+        g_string_append (sql, " AND user_name LIKE ?");
+        rc = seaf_db_statement_foreach_row (db, sql->str,
+                                            get_ccnet_groupuser_cb, &group_users,
+                                            1, "string", pattern);
+        g_free (pattern);
+    } else {
+        rc = seaf_db_statement_foreach_row (db, sql->str,
+                                            get_ccnet_groupuser_cb, &group_users, 0);
+    }
+
+    g_string_free(sql, TRUE);
+    if (rc < 0) {
+        g_list_free_full (group_users, g_object_unref);
         return NULL;
     }
-    g_string_free(sql, TRUE);
 
     return group_users;
 }
@@ -1220,7 +1236,7 @@ ccnet_group_manager_list_all_departments (CcnetGroupManager *mgr,
 
     if (db_type == SEAF_DB_TYPE_PGSQL) {
         g_string_printf (sql, "SELECT group_id, group_name, "
-                              "creator_name, timestamp, type, "
+                              "creator_name, timestamp, "
                               "parent_group_id FROM \"%s\" "
                               "WHERE parent_group_id = -1 OR parent_group_id > 0 "
                               "ORDER BY group_id", table_name);
@@ -1228,7 +1244,7 @@ ccnet_group_manager_list_all_departments (CcnetGroupManager *mgr,
                                              get_all_ccnetgroups_cb, &ret, 0);
     } else {
         g_string_printf (sql, "SELECT `group_id`, `group_name`, "
-                              "`creator_name`, `timestamp`, `type`, `parent_group_id` FROM `%s` "
+                              "`creator_name`, `timestamp`, `parent_group_id` FROM `%s` "
                               "WHERE parent_group_id = -1 OR parent_group_id > 0 "
                               "ORDER BY group_id", table_name);
         rc = seaf_db_statement_foreach_row (db, sql->str,
