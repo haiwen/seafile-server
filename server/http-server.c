@@ -497,6 +497,11 @@ get_repo_store_id (HttpServer *htp_server, const char *repo_id)
         return NULL;
     }
 
+    if (!is_uuid_valid (vinfo->store_id)) {
+        free_vir_repo_info (vinfo);
+        return NULL;
+    }
+
     add_vir_info_to_cache (htp_server, repo_id, vinfo);
 
     return g_strdup (vinfo->store_id);

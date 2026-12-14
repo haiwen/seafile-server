@@ -910,8 +910,8 @@ func getRepoStoreID(repoID string) (string, error) {
 		return "", err
 	}
 
-	if !rID.Valid || !originRepoID.Valid {
-		return "", nil
+	if !rID.Valid || !originRepoID.Valid || !utils.IsValidUUID(originRepoID.String) {
+		return "", errors.New("invalid store id")
 	}
 
 	vInfo.storeID = originRepoID.String
