@@ -509,15 +509,6 @@ func doFileRange(rsp http.ResponseWriter, r *http.Request, repo *repomgr.Repo, f
 
 	setCommonHeaders(rsp, r, operation, fileName)
 
-	//filesize string
-	conLen := fmt.Sprintf("%d", end-start+1)
-	rsp.Header().Set("Content-Length", conLen)
-
-	conRange := fmt.Sprintf("bytes %d-%d/%d", start, end, file.FileSize)
-	rsp.Header().Set("Content-Range", conRange)
-
-	rsp.WriteHeader(http.StatusPartialContent)
-
 	var blkSize []uint64
 	if file.FileSize > cacheBlockMapThreshold {
 		if v, ok := blockMapCacheTable.Load(file.FileID); ok {
@@ -558,6 +549,20 @@ func doFileRange(rsp http.ResponseWriter, r *http.Request, repo *repomgr.Repo, f
 			break
 		}
 	}
+
+	if off <= start {
+		err := errors.New("file size doesn't match the sum of block's size")
+		return &appError{err, "", http.StatusInternalServerError}
+	}
+
+	//filesize string
+	conLen := fmt.Sprintf("%d", end-start+1)
+	rsp.Header().Set("Content-Length", conLen)
+
+	conRange := fmt.Sprintf("bytes %d-%d/%d", start, end, file.FileSize)
+	rsp.Header().Set("Content-Range", conRange)
+
+	rsp.WriteHeader(http.StatusPartialContent)
 
 	// Read block from the start block and specified position
 	var i int
