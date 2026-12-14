@@ -161,13 +161,18 @@ func getGroupPaths(sqlStr string) (string, error) {
 
 	defer rows.Close()
 
-	var path string
+	var path sql.NullString
 	for rows.Next() {
-		rows.Scan(&path)
+		if err := rows.Scan(&path); err != nil {
+			return "", err
+		}
+		if !path.Valid || strings.TrimSpace(path.String) == "" {
+			continue
+		}
 		if paths == "" {
-			paths = path
+			paths = path.String
 		} else {
-			paths += fmt.Sprintf(", %s", path)
+			paths += fmt.Sprintf(", %s", path.String)
 		}
 	}
 

@@ -871,7 +871,7 @@ mysql_db_get_connection (SeafDB *vdb)
 
     if (!mysql_real_connect(db_conn, db->host, db->user, db->password,
                             db->db_name, db->port,
-                            db->unix_socket, CLIENT_MULTI_STATEMENTS)) {
+                            db->unix_socket, 0)) {
         seaf_warning ("Failed to connect to MySQL: %s\n", mysql_error(db_conn));
         mysql_close (db_conn);
         return NULL;

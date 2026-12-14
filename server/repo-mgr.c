@@ -2958,6 +2958,12 @@ seaf_repo_manager_restore_repo_from_trash (SeafRepoManager *mgr,
     }
 
     SeafDBTrans *trans = seaf_db_begin_transaction (mgr->seaf->db);
+    if (!trans) {
+        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
+                     "DB error: Failed to begin transaction.");
+        ret = -1;
+        goto out;
+    }
 
     exists = seaf_db_trans_check_for_existence (trans,
                                                 "SELECT 1 FROM Repo WHERE repo_id=?",
@@ -2966,7 +2972,7 @@ seaf_repo_manager_restore_repo_from_trash (SeafRepoManager *mgr,
     if (!exists) {
         ret = seaf_db_trans_query (trans,
                                    "INSERT INTO Repo(repo_id) VALUES (?)",
-                                   1, "string", repo_id) < 0;
+                                   1, "string", repo_id);
         if (ret < 0) {
             g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
                          "DB error: Insert Repo.");

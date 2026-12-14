@@ -553,7 +553,7 @@ ccnet_org_manager_remove_org_group (CcnetOrgManager *mgr,
 
     return seaf_db_statement_query (db, "DELETE FROM OrgGroup WHERE org_id=?"
                                      " AND group_id=?",
-                                     2, "int", org_id, "string", group_id);
+                                     2, "int", org_id, "int", group_id);
 }
 
 int
@@ -724,7 +724,7 @@ ccnet_org_manager_get_org_groups_by_user (CcnetOrgManager *mgr,
     GList *ret = NULL;
     int rc;
 
-    sql = "SELECT g.group_id, group_name, creator_name, timestamp FROM "
+    sql = "SELECT g.group_id, group_name, creator_name, timestamp, parent_group_id FROM "
           "OrgGroup o, `Group` g, GroupUser u "
           "WHERE o.group_id = g.group_id AND org_id = ? AND "
           "g.group_id = u.group_id AND user_name = ?";
