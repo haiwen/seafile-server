@@ -1453,6 +1453,11 @@ access_cb(evhtp_request_t *req, void *arg)
 
     // The filename is url-encoded.
     dec_filename = g_uri_unescape_string(filename, NULL);
+    if (!desc_filename) {
+        error = "Invalid filename";
+        error_code = EVHTP_RES_BADREQ;
+        goto on_error;
+    }
 
     webaccess = seaf_web_at_manager_query_access_token (seaf->web_at_mgr, token);
     if (!webaccess) {
@@ -1582,6 +1587,10 @@ access_v2_cb(evhtp_request_t *req, void *arg)
         goto out;
     }
     dec_path = g_uri_unescape_string(path, NULL);
+    if (!dec_path) {
+        error_str = "Invalid path\n";
+        goto out;
+    }
     rpath = format_dir_path (dec_path);
     filename = g_path_get_basename (rpath);
 
