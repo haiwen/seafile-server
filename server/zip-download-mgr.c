@@ -731,6 +731,20 @@ zip_download_mgr_query_zip_progress (ZipDownloadMgr *mgr,
     return info;
 }
 
+gboolean
+zip_download_mgr_is_zip_finished (ZipDownloadMgr *mgr,
+                                  const char *token)
+{
+    Progress *progress;
+
+    progress = get_progress_obj (mgr->priv, token);
+    if (!progress) {
+        return FALSE;
+    }
+
+    return g_atomic_int_get (&progress->zipped) >= progress->total;
+}
+
 char *
 zip_download_mgr_get_zip_file_path (struct ZipDownloadMgr *mgr,
                                     const char *token)

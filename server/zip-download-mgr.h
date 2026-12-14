@@ -33,6 +33,10 @@ char *
 zip_download_mgr_query_zip_progress (ZipDownloadMgr *mgr,
                                      const char *token, GError **error);
 
+gboolean
+zip_download_mgr_is_zip_finished (ZipDownloadMgr *mgr,
+                                  const char *token);
+
 char *
 zip_download_mgr_get_zip_file_path (ZipDownloadMgr *mgr,
                                     const char *token);
