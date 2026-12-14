@@ -636,6 +636,7 @@ get_client_ip_addr (void *data)
     const char *xff = evhtp_kv_find (req->headers_in, "X-Forwarded-For");
     if (xff) {
         struct in_addr addr;
+        struct in6_addr addri6;
         const char *comma = strchr (xff, ',');
         char *copy;
         if (comma)
@@ -644,7 +645,7 @@ get_client_ip_addr (void *data)
             copy = g_strdup(xff);
         if (evutil_inet_pton (AF_INET, copy, &addr) == 1)
             return copy;
-        else if (evutil_inet_pton (AF_INET6, copy, &addr) == 1)
+        else if (evutil_inet_pton (AF_INET6, copy, &addr6) == 1)
             return copy;
         g_free (copy);
     }
