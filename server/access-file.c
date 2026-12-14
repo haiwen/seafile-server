@@ -1291,6 +1291,15 @@ access_zip_cb (evhtp_request_t *req, void *arg)
         goto out;
     }
 
+    if (!zip_download_mgr_is_zip_finished (seaf->zip_download_mgr, token)) {
+        g_object_get (info, "repo_id", &repo_id, NULL);
+        seaf_warning ("Zip task is not finished for %s in repo %.8s, token:[%s].\n",
+                      filename, repo_id, token);
+        error = "Zip task is not finished\n";
+        error_code = EVHTP_RES_BADREQ;
+        goto out;
+    }
+
     zip_file_path = zip_download_mgr_get_zip_file_path (seaf->zip_download_mgr, token);
     if (!zip_file_path) {
         g_object_get (info, "repo_id", &repo_id, NULL);
