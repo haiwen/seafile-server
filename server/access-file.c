@@ -1453,7 +1453,7 @@ access_cb(evhtp_request_t *req, void *arg)
 
     // The filename is url-encoded.
     dec_filename = g_uri_unescape_string(filename, NULL);
-    if (!desc_filename) {
+    if (!dec_filename) {
         error = "Invalid filename";
         error_code = EVHTP_RES_BADREQ;
         goto on_error;
