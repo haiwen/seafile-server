@@ -469,7 +469,7 @@ func recvFSCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		err := fmt.Errorf("Failed to get repo store id by repo id %s: %v", repoID, err)
 		return &appError{err, "", http.StatusInternalServerError}
 	}
-	fsBuf, err := io.ReadAll(r.Body)
+	fsBuf, err := io.ReadAll(http.MaxBytesReader(rsp, r.Body, fsmgr.FSContentLimit))
 	if err != nil {
 		return &appError{nil, err.Error(), http.StatusBadRequest}
 	}
@@ -982,7 +982,7 @@ func putCommitCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return appErr
 	}
 
-	data, err := io.ReadAll(r.Body)
+	data, err := io.ReadAll(http.MaxBytesReader(rsp, r.Body, 10*1024*1024))
 	if err != nil {
 		return &appError{nil, err.Error(), http.StatusBadRequest}
 	}
