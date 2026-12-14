@@ -825,6 +825,9 @@ write_file_range_cb (struct bufferevent *bev, void *ctx)
     }
 
 next:
+    if (data->blk_idx >= data->file->n_blocks) {
+        goto err;
+    }
     blk_id = data->file->blk_sha1s[data->blk_idx];
 
     if (!data->handle) {
