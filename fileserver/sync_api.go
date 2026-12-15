@@ -1227,6 +1227,9 @@ func includeInvalidPath(baseCommit, newCommit *commitmgr.Commit) bool {
 				return true
 			}
 		} else {
+			if entry.Status == DiffStatusDeleted || entry.Status == DiffStatusDirDeleted {
+				continue
+			}
 			if shouldIgnore(entry.Name) {
 				return true
 			}

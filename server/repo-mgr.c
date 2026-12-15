@@ -267,7 +267,7 @@ should_ignore_file(const char *filename, void *data)
 
     for (; j < n_comps; ++j) {
         file_name = components[j];
-        if (g_strcmp0(file_name, "..") == 0) {
+        if (g_strcmp0(file_name, ".") == 0 || g_strcmp0(file_name, "..") == 0) {
             g_strfreev (components);
             return TRUE;
         }
