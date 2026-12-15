@@ -217,7 +217,7 @@ func diffEntryNewFromDirent(diffType, status rune, dent *fsmgr.SeafDirent, baseD
 	de.DiffType = diffType
 	de.Status = status
 	de.Size = dent.Size
-	de.Name = filepath.Join(baseDir, dent.Name)
+	de.Name = baseDir + dent.Name
 
 	return de
 }

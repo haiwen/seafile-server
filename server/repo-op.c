@@ -2690,9 +2690,11 @@ out:
     if (dirent_hash)
          g_hash_table_unref(dirent_hash);
     g_free(src_dents);
-    for (i = 0; i < file_num; i++)
-        seaf_dirent_free (dst_dents[i]);
-    g_free (dst_dents);
+    if (dst_dents) {
+        for (i = 0; i < file_num; i++)
+            seaf_dirent_free (dst_dents[i]);
+        g_free (dst_dents);
+    }
     if (src_names)
         string_list_free (src_names);
     if (dst_names)
@@ -2832,6 +2834,13 @@ seaf_repo_manager_copy_file (SeafRepoManager *mgr,
     
     /* FAIL_IF_FILE_EXISTS(dst_repo->store_id, dst_repo->version,
                         dst_head_commit->root_id, dst_canon_path, dst_filename, NULL); */
+
+    if (should_ignore_file (dst_filename, NULL)) {
+        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS,
+                     "Invalid dst_filename");
+        ret = -1;
+        goto out;
+    }
 
     if (strcmp (src_repo_id, dst_repo_id) == 0 ||
         is_virtual_repo_and_origin (src_repo, dst_repo)) {
@@ -2999,6 +3008,20 @@ seaf_repo_manager_copy_multiple_files (SeafRepoManager *mgr,
         goto out;
     }
 
+    for (ptr = dst_names; ptr; ptr = ptr->next) {
+        name = ptr->data;
+        if (strcmp(name, "") == 0) {
+            ret = -1;
+            g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Empty dst_filenames");
+            goto out;
+        }
+        if (should_ignore_file (name, NULL)) {
+            ret = -1;
+            g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Invalid dst_filenames");
+            goto out;
+        }
+    }
+
     /* copy file within the same repo */
     if (src_repo == dst_repo ||
         is_virtual_repo_and_origin (src_repo, dst_repo)) {
@@ -3044,11 +3067,6 @@ seaf_repo_manager_copy_multiple_files (SeafRepoManager *mgr,
         i = 0;
         for (ptr = dst_names; ptr; ptr = ptr->next) {
             name = ptr->data;
-            if (strcmp(name, "") == 0) {
-                ret = -1;
-                g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Empty dst_filenames");
-                goto out;
-            }
             /* duplicate src dirents with new names */
             dst_dents[i] = seaf_dirent_new (dir_version_from_repo_version (dst_repo->version),
                                             src_dents[i]->id, src_dents[i]->mode, name,
@@ -3422,9 +3440,11 @@ out:
     if (dirent_hash)
         g_hash_table_unref(dirent_hash);
     g_free (src_dents);
-    for (i = 0; i < file_num; i++)
-        seaf_dirent_free(dst_dents[i]);
-    g_free (dst_dents);
+    if (dst_dents) {
+        for (i = 0; i < file_num; i++)
+            seaf_dirent_free(dst_dents[i]);
+        g_free (dst_dents);
+    }
     if (src_names)
         string_list_free (src_names);
     if (dst_names)
@@ -3543,6 +3563,20 @@ seaf_repo_manager_move_multiple_files (SeafRepoManager *mgr,
         goto out;
     }
 
+    for (ptr = dst_names; ptr; ptr = ptr->next) {
+        name = ptr->data;
+        if (strcmp(name, "") == 0) {
+            ret = -1;
+            g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Empty dst_filenames");
+            goto out;
+        }
+        if (should_ignore_file (name, NULL)) {
+            ret = -1;
+            g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Invalid dst_filenames");
+            goto out;
+        }
+    }
+
     gboolean is_virtual_origin = is_virtual_repo_and_origin (src_repo, dst_repo);
     if (src_repo == dst_repo || is_virtual_origin) {
         /* get src dirents */
@@ -3587,11 +3621,6 @@ seaf_repo_manager_move_multiple_files (SeafRepoManager *mgr,
         i = 0;
         for (ptr = dst_names; ptr; ptr = ptr->next) {
             name = ptr->data;
-            if (strcmp(name, "") == 0) {
-                ret = -1;
-                g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Empty dst_filenames");
-                goto out;
-            }
             /* duplicate src dirents with new names */
             dst_dents[i] = seaf_dirent_new (dir_version_from_repo_version (dst_repo->version),
                                             src_dents[i]->id, src_dents[i]->mode, name,

@@ -257,6 +257,9 @@ should_ignore_file(const char *filename, void *data)
 {
     /* GPatternSpec **spec = ignore_patterns; */
 
+    if (!filename || filename[0] == '\0')
+        return TRUE;
+
     char **components = g_strsplit (filename, "/", -1);
     int n_comps = g_strv_length (components);
     int j = 0;
