@@ -223,6 +223,25 @@ func testDiffTrees5(t *testing.T) {
 	}
 }
 
+func TestDiffEntryNewFromDirentPreservesDotDot(t *testing.T) {
+	dentDotDot := &fsmgr.SeafDirent{ID: emptySHA1, Name: "..", Mode: uint32(syscall.S_IFREG | 0644)}
+	if de := diffEntryNewFromDirent(DiffTypeCommits, DiffStatusAdded, dentDotDot, "a/"); de.Name != "a/.." {
+		t.Fatalf("got %q, want %q", de.Name, "a/..")
+	}
+
+	dentFile := &fsmgr.SeafDirent{ID: emptySHA1, Name: "evil.txt", Mode: uint32(syscall.S_IFREG | 0644)}
+	if de := diffEntryNewFromDirent(DiffTypeCommits, DiffStatusAdded, dentFile, "a/../"); de.Name != "a/../evil.txt" {
+		t.Fatalf("got %q, want %q", de.Name, "a/../evil.txt")
+	}
+
+	if de := diffEntryNewFromDirent(DiffTypeCommits, DiffStatusAdded, dentFile, ""); de.Name != "evil.txt" {
+		t.Fatalf("got %q, want %q", de.Name, "evil.txt")
+	}
+	if de := diffEntryNewFromDirent(DiffTypeCommits, DiffStatusAdded, dentFile, "dir/"); de.Name != "dir/evil.txt" {
+		t.Fatalf("got %q, want %q", de.Name, "dir/evil.txt")
+	}
+}
+
 func diffTestCreateSeafdir(dents []*fsmgr.SeafDirent) (string, error) {
 	seafdir, err := fsmgr.NewSeafdir(1, dents)
 	if err != nil {

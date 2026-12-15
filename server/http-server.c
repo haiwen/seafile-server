@@ -1246,6 +1246,9 @@ check_blocks (SeafRepo *repo, SeafCommit *base, SeafCommit *remote, char **ret_b
 gboolean
 should_ignore (const char *filename)
 {
+    if (!filename || filename[0] == '\0')
+        return TRUE;
+
     char **components = g_strsplit (filename, "/", -1);
     int n_comps = g_strv_length (components);
     int j = 0;
@@ -1253,7 +1256,7 @@ should_ignore (const char *filename)
 
     for (; j < n_comps; ++j) {
         file_name = components[j];
-        if (g_strcmp0(file_name, "..") == 0) {
+        if (g_strcmp0(file_name, ".") == 0 || g_strcmp0(file_name, "..") == 0) {
             g_strfreev (components);
             return TRUE;
         }
@@ -1270,8 +1273,9 @@ include_invalid_path (SeafCommit *base_commit, SeafCommit *new_commit) {
 
     int rc = diff_commits (base_commit, new_commit, &diff_entries, FALSE);
     if (rc < 0) {
+        g_list_free_full (diff_entries, (GDestroyNotify)diff_entry_free);
         seaf_warning ("Failed to check invalid path.\n");
-        return FALSE;
+        return TRUE;
     }
 
     GList *ptr;
@@ -1284,6 +1288,9 @@ include_invalid_path (SeafCommit *base_commit, SeafCommit *new_commit) {
                 break;
             }
         } else {
+            if (diff_entry->status == DIFF_STATUS_DELETED || diff_entry->status == DIFF_STATUS_DIR_DELETED) {
+                continue;
+            }
             if (should_ignore(diff_entry->name)) {
                 ret = TRUE;
                 break;
@@ -1291,6 +1298,7 @@ include_invalid_path (SeafCommit *base_commit, SeafCommit *new_commit) {
         }
     }
 
+    g_list_free_full (diff_entries, (GDestroyNotify)diff_entry_free);
     return ret;
 }
 
