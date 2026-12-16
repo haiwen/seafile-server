@@ -32,14 +32,6 @@ copy_task_free (CopyTask *task)
     g_free (task);
 }
 
-static void
-seaf_copy_task_unref (CopyTask *task)
-{
-    if (!task)
-        return;
-    g_atomic_int_dec_and_test (&task->ref_cnt);
-}
-
 SeafCopyManager *
 seaf_copy_manager_new (struct _SeafileSession *session)
 {
@@ -60,6 +52,14 @@ seaf_copy_manager_new (struct _SeafileSession *session)
     mgr->max_size <<= 20;
 
     return mgr;
+}
+
+void
+seaf_copy_task_unref (CopyTask *task)
+{
+    if (!task)
+        return;
+    g_atomic_int_dec_and_test (&task->ref_cnt);
 }
 
 static int
@@ -151,8 +151,6 @@ copy_done (void *vdata)
 {
     CopyThreadData *data = vdata;
 
-    seaf_copy_task_unref (data->task);
-
     g_free (data->src_path);
     g_free (data->src_filename);
     g_free (data->dst_path);
@@ -220,10 +218,13 @@ seaf_copy_manager_cancel_task (SeafCopyManager *mgr, const char *task_id)
     pthread_mutex_lock (&priv->lock);
     task = g_hash_table_lookup (priv->copy_tasks, task_id);
     if (task) {
-        if (task->canceled || task->failed || task->successful)
+        if (task->canceled || task->failed || task->successful) {
+            pthread_mutex_unlock (&priv->lock);
             return -1;
+        }
+
         g_atomic_int_set (&task->canceled, 1);
-        seaf_copy_task_unref(task)
+        seaf_copy_task_unref(task);
     }
     pthread_mutex_unlock (&priv->lock);
 

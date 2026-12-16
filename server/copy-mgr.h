@@ -41,6 +41,9 @@ seaf_copy_manager_new (struct _SeafileSession *session);
 int
 seaf_copy_manager_start (SeafCopyManager *mgr);
 
+void
+seaf_copy_task_unref (CopyTask *task);
+
 typedef int (*CopyTaskFunc) (const char *, const char *, const char *,
                              const char *, const char *, const char *,
                              int, const char *, CopyTask *);
