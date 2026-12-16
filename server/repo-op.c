@@ -2699,8 +2699,6 @@ out:
         string_list_free (dst_names);
     g_free (gc_id);
 
-    seaf_copy_task_unref (task);
-
     if (ret == 0) {
         update_repo_size (dst_repo_id);
     } else {
@@ -2709,6 +2707,8 @@ out:
             task->failed = TRUE;
         }
     }
+
+    seaf_copy_task_unref (task);
 
     return ret;
 }
@@ -3433,8 +3433,6 @@ out:
         string_list_free (dst_names);
     g_free (gc_id);
 
-    seaf_copy_task_unref (task);
-
     if (ret == 0) {
         update_repo_size (dst_repo_id);
     } else {
@@ -3443,6 +3441,8 @@ out:
             task->failed = TRUE;
         }
     }
+
+    seaf_copy_task_unref (task);
 
     return ret;
 }
