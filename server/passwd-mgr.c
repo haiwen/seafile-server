@@ -2,6 +2,7 @@
 #include "log.h"
 
 #include <glib.h>
+#include <pthread.h>
 #include <timer.h>
 
 #include "seafile-session.h"
@@ -23,6 +24,7 @@ typedef struct {
 
 struct _SeafPasswdManagerPriv {
     GHashTable *decrypt_keys;
+    pthread_mutex_t lock;
     CcnetTimer *reap_timer;
 };
 
@@ -39,6 +41,19 @@ decrypt_key_free (DecryptKey *key)
     g_free (key);
 }
 
+static DecryptKey *
+lookup_decrypt_key (SeafPasswdManager *mgr, const char *hash_key)
+{
+    DecryptKey *crypt_key = g_hash_table_lookup (mgr->priv->decrypt_keys, hash_key);
+
+    if (crypt_key && crypt_key->expire_time <= (guint64)time(NULL)) {
+        g_hash_table_remove (mgr->priv->decrypt_keys, hash_key);
+        return NULL;
+    }
+
+    return crypt_key;
+}
+
 SeafPasswdManager *
 seaf_passwd_manager_new (struct _SeafileSession *session)
 {
@@ -46,6 +61,7 @@ seaf_passwd_manager_new (struct _SeafileSession *session)
 
     mgr->session = session;
     mgr->priv = g_new0 (struct _SeafPasswdManagerPriv, 1);
+    pthread_mutex_init (&mgr->priv->lock, NULL);
     mgr->priv->decrypt_keys = g_hash_table_new_full (g_str_hash, g_str_equal,
                                                      g_free,
                                                      (GDestroyNotify)decrypt_key_free);
@@ -103,7 +119,7 @@ seaf_passwd_manager_set_passwd (SeafPasswdManager *mgr,
 {
     SeafRepo *repo = seaf_repo_manager_get_repo (seaf->repo_mgr, repo_id);
     DecryptKey *crypt_key;
-    GString *hash_key;
+    char *hash_key;
 
     if (!repo) {
         g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS,
@@ -164,14 +180,11 @@ seaf_passwd_manager_set_passwd (SeafPasswdManager *mgr,
     crypt_key->expire_time = (guint64)time(NULL) + REAP_THRESHOLD;
     crypt_key->enc_version = repo->enc_version;
 
-    hash_key = g_string_new (NULL);
-    g_string_printf (hash_key, "%s.%s", repo_id, user);
+    hash_key = g_strdup_printf ("%s.%s", repo_id, user);
 
-    /* g_debug ("[passwd mgr] Set passwd for %s\n", hash_key->str); */
-
-    g_hash_table_insert (mgr->priv->decrypt_keys,
-                         g_string_free (hash_key, FALSE),
-                         crypt_key);
+    pthread_mutex_lock (&mgr->priv->lock);
+    g_hash_table_insert (mgr->priv->decrypt_keys, hash_key, crypt_key);
+    pthread_mutex_unlock (&mgr->priv->lock);
     seaf_repo_unref (repo);
 
     return 0;
@@ -183,29 +196,28 @@ seaf_passwd_manager_unset_passwd (SeafPasswdManager *mgr,
                                   const char *user,
                                   GError **error)
 {
-    GString *hash_key;
+    char *hash_key = g_strdup_printf ("%s.%s", repo_id, user);
 
-    hash_key = g_string_new (NULL);
-    g_string_printf (hash_key, "%s.%s", repo_id, user);
-    g_hash_table_remove (mgr->priv->decrypt_keys, hash_key->str);
-    g_string_free (hash_key, TRUE);
+    pthread_mutex_lock (&mgr->priv->lock);
+    g_hash_table_remove (mgr->priv->decrypt_keys, hash_key);
+    pthread_mutex_unlock (&mgr->priv->lock);
+    g_free (hash_key);
 
     return 0;
-}     
+}
 
 gboolean
 seaf_passwd_manager_is_passwd_set (SeafPasswdManager *mgr,
                                    const char *repo_id,
                                    const char *user)
 {
-    GString *key = g_string_new (NULL);
-    gboolean ret = FALSE;
+    char *hash_key = g_strdup_printf ("%s.%s", repo_id, user);
+    gboolean ret;
 
-    g_string_printf (key, "%s.%s", repo_id, user);
-    /* g_debug ("[passwd mgr] check passwd for %s\n", key->str); */
-    if (g_hash_table_lookup (mgr->priv->decrypt_keys, key->str) != NULL)
-        ret = TRUE;
-    g_string_free (key, TRUE);
+    pthread_mutex_lock (&mgr->priv->lock);
+    ret = lookup_decrypt_key (mgr, hash_key) != NULL;
+    pthread_mutex_unlock (&mgr->priv->lock);
+    g_free (hash_key);
 
     return ret;
 }
@@ -215,34 +227,27 @@ seaf_passwd_manager_get_decrypt_key (SeafPasswdManager *mgr,
                                      const char *repo_id,
                                      const char *user)
 {
-    GString *hash_key;
+    char *hash_key = g_strdup_printf ("%s.%s", repo_id, user);
     DecryptKey *crypt_key;
     SeafileCryptKey *ret;
-    char key_hex[65], iv_hex[65];
+    char key_hex[65] = {0};
+    char iv_hex[65] = {0};
 
-    hash_key = g_string_new (NULL);
-    g_string_printf (hash_key, "%s.%s", repo_id, user);
-
-    /* g_debug ("[passwd mgr] get passwd for %s.\n", hash_key->str); */
-
-    crypt_key = g_hash_table_lookup (mgr->priv->decrypt_keys, hash_key->str);
-    if (!crypt_key) {
-        g_string_free (hash_key, TRUE);
+    pthread_mutex_lock (&mgr->priv->lock);
+    crypt_key = lookup_decrypt_key (mgr, hash_key);
+    if (!crypt_key || crypt_key->enc_version < 1) {
+        pthread_mutex_unlock (&mgr->priv->lock);
+        g_free (hash_key);
         return NULL;
     }
 
-    if (crypt_key->enc_version >= 2) {
-        rawdata_to_hex (crypt_key->key, key_hex, 32);
-        rawdata_to_hex (crypt_key->iv, iv_hex, 16);
-    } else if (crypt_key->enc_version == 1) {
-        rawdata_to_hex (crypt_key->key, key_hex, 16);
-        rawdata_to_hex (crypt_key->iv, iv_hex, 16);
-    }
+    rawdata_to_hex (crypt_key->key, key_hex, crypt_key->enc_version == 1 ? 16 : 32);
+    rawdata_to_hex (crypt_key->iv, iv_hex, 16);
+    pthread_mutex_unlock (&mgr->priv->lock);
+    g_free (hash_key);
 
     ret = seafile_crypt_key_new ();
     g_object_set (ret, "key", key_hex, "iv", iv_hex, NULL);
-
-    g_string_free (hash_key, TRUE);
     return ret;
 }
 
@@ -253,26 +258,21 @@ seaf_passwd_manager_get_decrypt_key_raw (SeafPasswdManager *mgr,
                                          unsigned char *key_out,
                                          unsigned char *iv_out)
 {
-    GString *hash_key;
+    char *hash_key = g_strdup_printf ("%s.%s", repo_id, user);
     DecryptKey *crypt_key;
 
-    hash_key = g_string_new (NULL);
-    g_string_printf (hash_key, "%s.%s", repo_id, user);
-
-    crypt_key = g_hash_table_lookup (mgr->priv->decrypt_keys, hash_key->str);
-    if (!crypt_key) {
-        g_string_free (hash_key, TRUE);
+    pthread_mutex_lock (&mgr->priv->lock);
+    crypt_key = lookup_decrypt_key (mgr, hash_key);
+    if (!crypt_key || crypt_key->enc_version < 1) {
+        pthread_mutex_unlock (&mgr->priv->lock);
+        g_free (hash_key);
         return -1;
     }
-    g_string_free (hash_key, TRUE);
 
-    if (crypt_key->enc_version == 1) {
-        memcpy (key_out, crypt_key->key, 16);
-        memcpy (iv_out, crypt_key->iv, 16);
-    } else if (crypt_key->enc_version >= 2) {
-        memcpy (key_out, crypt_key->key, 32);
-        memcpy (iv_out, crypt_key->iv, 16);
-    }
+    memcpy (key_out, crypt_key->key, crypt_key->enc_version == 1 ? 16 : 32);
+    memcpy (iv_out, crypt_key->iv, 16);
+    pthread_mutex_unlock (&mgr->priv->lock);
+    g_free (hash_key);
 
     return 0;
 }
@@ -284,16 +284,17 @@ reap_expired_passwd (void *vmgr)
     GHashTableIter iter;
     gpointer key, value;
     DecryptKey *crypt_key;
-    guint64 now = (guint64)time(NULL);
 
+    pthread_mutex_lock (&mgr->priv->lock);
+    guint64 now = (guint64)time(NULL);
     g_hash_table_iter_init (&iter, mgr->priv->decrypt_keys);
     while (g_hash_table_iter_next (&iter, &key, &value)) {
         crypt_key = value;
         if (crypt_key->expire_time <= now) {
-            /* g_debug ("[passwd mgr] Remove passwd for %s\n", (char *)key); */
             g_hash_table_iter_remove (&iter);
         }
     }
+    pthread_mutex_unlock (&mgr->priv->lock);
 
     return 1;
 }
