@@ -110,7 +110,7 @@ seaf_copy_manager_get_task (SeafCopyManager *mgr,
                       "canceled", task->canceled, "failed", task->failed,
                       "failed_reason", task->failed_reason, "successful", task->successful,
                       NULL);
-        if ((task->canceled && g_atomic_int_get (&task->ref_cnt)) || task->failed || task->successful)
+        if ((task->canceled && g_atomic_int_get (&task->ref_cnt) == 0) || task->failed || task->successful)
             g_hash_table_remove(priv->copy_tasks, task_id);
     }
 

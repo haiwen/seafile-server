@@ -2702,13 +2702,15 @@ out:
     if (ret == 0) {
         update_repo_size (dst_repo_id);
     } else {
-        if (task && !task->canceled) {
-            set_failed_reason (&(task->failed_reason), err_str);
-            task->failed = TRUE;
+        if (task) {
+            if (task->canceled)
+                seaf_copy_task_unref (task);
+            else {
+                set_failed_reason (&(task->failed_reason), err_str);
+                task->failed = TRUE;
+            }
         }
     }
-
-    seaf_copy_task_unref (task);
 
     return ret;
 }
@@ -3436,13 +3438,15 @@ out:
     if (ret == 0) {
         update_repo_size (dst_repo_id);
     } else {
-        if (task && !task->canceled) {
-            set_failed_reason (&(task->failed_reason), err_str);
-            task->failed = TRUE;
+        if (task) {
+            if (task->canceled) {
+                seaf_copy_task_unref (task);
+            } else {
+                set_failed_reason (&(task->failed_reason), err_str);
+                task->failed = TRUE;
+            }
         }
     }
-
-    seaf_copy_task_unref (task);
 
     return ret;
 }
