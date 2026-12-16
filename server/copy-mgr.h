@@ -31,6 +31,7 @@ struct CopyTask {
     gboolean failed;
     char *failed_reason;
     gboolean successful;
+    int ref_cnt;
 };
 typedef struct CopyTask CopyTask;
 

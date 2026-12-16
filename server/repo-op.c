@@ -2703,8 +2703,8 @@ out:
         update_repo_size (dst_repo_id);
     } else {
         if (task && !task->canceled) {
-            task->failed = TRUE;
             set_failed_reason (&(task->failed_reason), err_str);
+            task->failed = TRUE;
         }
     }
 
@@ -3435,8 +3435,8 @@ out:
         update_repo_size (dst_repo_id);
     } else {
         if (task && !task->canceled) {
-            task->failed = TRUE;
             set_failed_reason (&(task->failed_reason), err_str);
+            task->failed = TRUE;
         }
     }
 

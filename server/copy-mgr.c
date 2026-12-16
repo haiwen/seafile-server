@@ -9,11 +9,13 @@
 
 #include "copy-mgr.h"
 
+#include "timer.h"
 #include "utils.h"
 
 #include "log.h"
 
 #define DEFAULT_MAX_THREADS 5
+#define CLEANING_INTERVAL_MSEC (60 * 60 * 1000)
 
 struct _SeafCopyManagerPriv {
     GHashTable *copy_tasks;
@@ -28,6 +30,14 @@ copy_task_free (CopyTask *task)
 
     g_free (task->failed_reason);
     g_free (task);
+}
+
+static void
+seaf_copy_task_unref (CopyTask *task)
+{
+    if (!task)
+        return;
+    g_atomic_int_dec_and_test (&task->ref_cnt);
 }
 
 SeafCopyManager *
@@ -52,10 +62,32 @@ seaf_copy_manager_new (struct _SeafileSession *session)
     return mgr;
 }
 
+static int
+clean_pulse (void *vmanager)
+{
+    SeafCopyManager *mgr = vmanager;
+    SeafCopyManagerPriv *priv = mgr->priv;
+    GHashTableIter iter;
+    gpointer value;
+
+    pthread_mutex_lock (&priv->lock);
+    g_hash_table_iter_init (&iter, priv->copy_tasks);
+    while (g_hash_table_iter_next (&iter, NULL, &value)) {
+        CopyTask *task = value;
+        if (task->canceled && g_atomic_int_get (&task->ref_cnt) == 0) {
+            g_hash_table_iter_remove (&iter);
+        }
+    }
+    pthread_mutex_unlock (&priv->lock);
+
+    return TRUE;
+}
+
 int
 seaf_copy_manager_start (SeafCopyManager *mgr)
 {
     mgr->priv->job_mgr = ccnet_job_manager_new (DEFAULT_MAX_THREADS);
+    ccnet_timer_new (clean_pulse, mgr, CLEANING_INTERVAL_MSEC);
 
     return 1;
 }
@@ -78,7 +110,7 @@ seaf_copy_manager_get_task (SeafCopyManager *mgr,
                       "canceled", task->canceled, "failed", task->failed,
                       "failed_reason", task->failed_reason, "successful", task->successful,
                       NULL);
-        if (task->canceled || task->failed || task->successful)
+        if ((task->canceled && g_atomic_int_get (&task->ref_cnt)) || task->failed || task->successful)
             g_hash_table_remove(priv->copy_tasks, task_id);
     }
 
@@ -119,6 +151,8 @@ copy_done (void *vdata)
 {
     CopyThreadData *data = vdata;
 
+    seaf_copy_task_unref (data->task);
+
     g_free (data->src_path);
     g_free (data->src_filename);
     g_free (data->dst_path);
@@ -149,6 +183,8 @@ seaf_copy_manager_add_task (SeafCopyManager *mgr,
         task_id = gen_uuid();
         task = g_new0 (CopyTask, 1);
         memcpy (task->task_id, task_id, 36);
+        // One reference for the copy_tasks and one for the copy thread.
+        task->ref_cnt = 2;
 
         pthread_mutex_lock (&priv->lock);
         g_hash_table_insert (priv->copy_tasks, g_strdup(task_id), task);
@@ -182,16 +218,14 @@ seaf_copy_manager_cancel_task (SeafCopyManager *mgr, const char *task_id)
     CopyTask *task;
 
     pthread_mutex_lock (&priv->lock);
-
     task = g_hash_table_lookup (priv->copy_tasks, task_id);
-
-    pthread_mutex_unlock (&priv->lock);
-
     if (task) {
         if (task->canceled || task->failed || task->successful)
             return -1;
         g_atomic_int_set (&task->canceled, 1);
+        seaf_copy_task_unref(task)
     }
+    pthread_mutex_unlock (&priv->lock);
 
     return 0;
 }
