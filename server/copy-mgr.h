@@ -31,6 +31,7 @@ struct CopyTask {
     gboolean failed;
     char *failed_reason;
     gboolean successful;
+    int ref_cnt;
 };
 typedef struct CopyTask CopyTask;
 
@@ -60,6 +61,12 @@ seaf_copy_manager_add_task (SeafCopyManager *mgr,
 struct _SeafileCopyTask *
 seaf_copy_manager_get_task (SeafCopyManager *mgr,
                             const char * id);
+
+void
+seaf_copy_manager_update_task_status (SeafCopyManager *mgr,
+                                      CopyTask *task,
+                                      gboolean success,
+                                      const char *err_str);
 
 int
 seaf_copy_manager_cancel_task (SeafCopyManager *mgr, const char *task_id);
