@@ -626,9 +626,10 @@ del_repo:
     }
 
     seaf_db_statement_query (mgr->seaf->db,
-                             "DELETE t.*, i.* FROM RepoUserToken t, "
-                             "RepoTokenPeerInfo i WHERE t.token=i.token AND "
-                             "t.repo_id=?",
+                             "DELETE t.*, i.* "
+                             "FROM RepoUserToken t LEFT JOIN RepoTokenPeerInfo i "
+                             "ON t.token = i.token "
+                             "WHERE t.repo_id = ?",
                              1, "string", repo_id);
 
     seaf_db_statement_query (mgr->seaf->db,
@@ -1591,9 +1592,10 @@ seaf_repo_manager_delete_token (SeafRepoManager *mgr,
     }
 
     if (seaf_db_statement_query (mgr->seaf->db,
-                                 "DELETE t.*, i.* FROM RepoUserToken t, "
-                                 "RepoTokenPeerInfo i WHERE t.token=i.token AND "
-                                 "t.token=?",
+                                 "DELETE t.*, i.* "
+                                 "FROM RepoUserToken t LEFT JOIN RepoTokenPeerInfo i "
+                                 "ON t.token = i.token "
+                                 "WHERE t.token = ?",
                                  1, "string", token) < 0) {
         g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL, "DB error");
         return -1;
@@ -1864,9 +1866,9 @@ seaf_repo_manager_delete_repo_tokens_by_email (SeafRepoManager *mgr,
     int rc;
 
     template = "SELECT u.token "
-        "FROM RepoUserToken u, RepoTokenPeerInfo p "
-        "WHERE u.token = p.token "
-        "AND u.email = ?";
+        "FROM RepoUserToken u LEFT JOIN RepoTokenPeerInfo p "
+        "ON u.token = p.token "
+        "WHERE u.email = ?";
     rc = seaf_db_statement_foreach_row (mgr->seaf->db, template,
                                         collect_token_list, &token_list,
                                         1, "string", email);
@@ -1879,9 +1881,9 @@ seaf_repo_manager_delete_repo_tokens_by_email (SeafRepoManager *mgr,
         goto out;
 
     rc = seaf_db_statement_query (mgr->seaf->db, "DELETE u.*, p.* "
-                                  "FROM RepoUserToken u, RepoTokenPeerInfo p "
-                                  "WHERE u.token=p.token AND "
-                                  "u.email = ?",
+                                  "FROM RepoUserToken u LEFT JOIN RepoTokenPeerInfo p "
+                                  "ON u.token = p.token "
+                                  "WHERE u.email = ?",
                                   1, "string", email);
     if (rc < 0) {
         g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_INTERNAL, "DB error");
