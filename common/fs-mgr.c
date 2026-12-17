@@ -1,10 +1,5 @@
 /* -*- Mode: C; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- */
 
-#ifndef _GNU_SOURECE
-#define _GNU_SOURCE
-char *strcasestr (const char *haystack, const char *needle);
-#undef _GNU_SOURCE
-#endif
 #include "common.h"
 
 #include <sys/stat.h>
@@ -3123,12 +3118,31 @@ out:
     return (GObject *)info;
 }
 
+static gboolean
+match_file_name (const char *name, const char *folded_str)
+{
+    char *folded_name;
+    gboolean matched;
+
+    if (!name)
+        return FALSE;
+
+    if (*folded_str == '\0')
+        return TRUE;
+
+    folded_name = g_utf8_casefold (name, -1);
+    matched = (folded_name && strstr (folded_name, folded_str) != NULL);
+    g_free (folded_name);
+
+    return matched;
+}
+
 static int
 search_files_recursive (SeafFSManager *mgr,
                         const char *repo_id,
                         const char *path,
                         const char *id,
-                        const char *str,
+                        const char *folded_str,
                         int version,
                         GList **file_list)
 {
@@ -3148,7 +3162,7 @@ search_files_recursive (SeafFSManager *mgr,
         seaf_dent = (SeafDirent *)p->data;
         full_path = g_strconcat (path, "/", seaf_dent->name, NULL);
 
-        if (seaf_dent->name && strcasestr (seaf_dent->name, str) != NULL) {
+        if (match_file_name (seaf_dent->name, folded_str)) {
             SearchResult *sr = g_new0(SearchResult, 1);
             sr->path = g_strdup (full_path);
             sr->size = seaf_dent->size;
@@ -3161,7 +3175,7 @@ search_files_recursive (SeafFSManager *mgr,
 
         if (S_ISDIR(seaf_dent->mode)) {
             if (search_files_recursive (mgr, repo_id, full_path,
-                                        seaf_dent->id, str,
+                                        seaf_dent->id, folded_str,
                                         version, file_list) < 0) {
                 g_free (full_path);
                 ret = -1;
@@ -3184,6 +3198,10 @@ seaf_fs_manager_search_files_by_path  (SeafFSManager *mgr,
 {
     GList *file_list = NULL;
     SeafCommit *head = NULL;
+    char *folded_str = NULL;
+
+    if (!str)
+        return NULL;
 
     SeafRepo *repo = seaf_repo_manager_get_repo (seaf->repo_mgr, repo_id);
     if (!repo) {
@@ -3197,9 +3215,13 @@ seaf_fs_manager_search_files_by_path  (SeafFSManager *mgr,
         goto out;
     }
 
+    folded_str = g_utf8_casefold (str, -1);
+    if (!folded_str)
+        goto out;
+
     if (!path || g_strcmp0 (path, "/") == 0) {
         search_files_recursive (mgr, repo->store_id, "", head->root_id,
-                                str, repo->version, &file_list);
+                                folded_str, repo->version, &file_list);
     } else {
         char *dir_id = seaf_fs_manager_get_seafdir_id_by_path (mgr, repo->store_id, repo->version,
                                                                head->root_id, path, NULL);
@@ -3208,11 +3230,12 @@ seaf_fs_manager_search_files_by_path  (SeafFSManager *mgr,
             goto out;
         }
         search_files_recursive (mgr, repo->store_id, path, dir_id,
-                                str, repo->version, &file_list);
+                                folded_str, repo->version, &file_list);
         g_free (dir_id);
     }
 
 out:
+    g_free (folded_str);
     seaf_repo_unref (repo);
     seaf_commit_unref (head);
     return file_list;
