@@ -2675,9 +2675,6 @@ cross_repo_copy (const char *src_repo_id,
         goto out;
     }
 
-    if (task)
-        task->successful = TRUE;
-
     seaf_repo_manager_merge_virtual_repo (seaf->repo_mgr, dst_repo_id, NULL);
 
 out:
@@ -2700,16 +2697,10 @@ out:
     g_free (gc_id);
 
     if (ret == 0) {
+        seaf_copy_manager_update_task_status (seaf->copy_mgr, task, TRUE, NULL);
         update_repo_size (dst_repo_id);
     } else {
-        if (task) {
-            if (task->canceled)
-                seaf_copy_task_unref (task);
-            else {
-                set_failed_reason (&(task->failed_reason), err_str);
-                task->failed = TRUE;
-            }
-        }
+        seaf_copy_manager_update_task_status (seaf->copy_mgr, task, FALSE, err_str);
     }
 
     return ret;
@@ -3411,9 +3402,6 @@ cross_repo_move (const char *src_repo_id,
         goto out;
     }
 
-    if (task)
-        task->successful = TRUE;
-
     seaf_repo_manager_merge_virtual_repo (seaf->repo_mgr, src_repo_id, NULL);
 
 out:
@@ -3436,16 +3424,10 @@ out:
     g_free (gc_id);
 
     if (ret == 0) {
+        seaf_copy_manager_update_task_status (seaf->copy_mgr, task, TRUE, NULL);
         update_repo_size (dst_repo_id);
     } else {
-        if (task) {
-            if (task->canceled) {
-                seaf_copy_task_unref (task);
-            } else {
-                set_failed_reason (&(task->failed_reason), err_str);
-                task->failed = TRUE;
-            }
-        }
+        seaf_copy_manager_update_task_status (seaf->copy_mgr, task, FALSE, err_str);
     }
 
     return ret;
