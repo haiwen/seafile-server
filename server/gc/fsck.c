@@ -1144,6 +1144,14 @@ export_repo_files_recursive (const char *repo_id,
 
     for (p = dir->entries; p; p = p->next) {
         seaf_dent = p->data;
+        if (is_empty_string (seaf_dent->name) ||
+            strcmp (seaf_dent->name, ".") == 0 ||
+            strcmp (seaf_dent->name, "..") == 0 ||
+            strchr (seaf_dent->name, '/') != NULL) {
+            seaf_warning ("Skip export invalid name %s in repo %.8s.\n",
+                          seaf_dent->name ? seaf_dent->name : "", repo_id);
+            continue;
+        }
         path = g_build_filename (parent_dir, seaf_dent->name, NULL);
 
         if (S_ISREG(seaf_dent->mode)) {
@@ -1268,6 +1276,7 @@ export_repo_files (const char *repo_id,
     char *dir_name = g_strdup_printf ("%.8s_%s_%s", repo_id,
                                       commit->repo_name,
                                       commit->creator_name);
+    g_strdelimit (dir_name, "/", '_');
     char * export_path = g_build_filename (init_path, dir_name, NULL);
     g_free (dir_name);
     if (g_mkdir (export_path, 0777) < 0) {
