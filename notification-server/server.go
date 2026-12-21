@@ -295,7 +295,7 @@ func checkAuthToken(tokenString string) bool {
 		return false
 	}
 
-	if !token.Valid {
+	if !token.Valid || claims.UserName != "" {
 		return false
 	}
 
