@@ -100,18 +100,17 @@ func syncAPIInit() {
 }
 
 type calResult struct {
-	user string
-	err  *appError
+	fsIDs *[]any
+	err   *appError
 }
 
 func getFsId(args ...interface{}) error {
-	if len(args) < 3 {
+	if len(args) < 2 {
 		return nil
 	}
 
 	resChan := args[0].(chan *calResult)
-	rsp := args[1].(http.ResponseWriter)
-	r := args[2].(*http.Request)
+	r := args[1].(*http.Request)
 
 	queries := r.URL.Query()
 
@@ -119,7 +118,7 @@ func getFsId(args ...interface{}) error {
 	if !utils.IsObjectIDValid(serverHead) {
 		msg := "Invalid server-head parameter."
 		appErr := &appError{nil, msg, http.StatusBadRequest}
-		resChan <- &calResult{"", appErr}
+		resChan <- &calResult{err: appErr}
 		return nil
 	}
 
@@ -127,7 +126,7 @@ func getFsId(args ...interface{}) error {
 	if clientHead != "" && !utils.IsObjectIDValid(clientHead) {
 		msg := "Invalid client-head parameter."
 		appErr := &appError{nil, msg, http.StatusBadRequest}
-		resChan <- &calResult{"", appErr}
+		resChan <- &calResult{err: appErr}
 		return nil
 	}
 
@@ -141,19 +140,19 @@ func getFsId(args ...interface{}) error {
 	repoID := vars["repoid"]
 	user, appErr := validateToken(r, repoID, false)
 	if appErr != nil {
-		resChan <- &calResult{user, appErr}
+		resChan <- &calResult{err: appErr}
 		return nil
 	}
 	appErr = checkPermission(repoID, user, "download", false)
 	if appErr != nil {
-		resChan <- &calResult{user, appErr}
+		resChan <- &calResult{err: appErr}
 		return nil
 	}
 	repo := repomgr.Get(repoID)
 	if repo == nil {
 		err := fmt.Errorf("Failed to find repo %.8s", repoID)
 		appErr := &appError{err, "", http.StatusInternalServerError}
-		resChan <- &calResult{user, appErr}
+		resChan <- &calResult{err: appErr}
 		return nil
 	}
 	ret, err := calculateSendObjectList(r.Context(), repo, serverHead, clientHead, dirOnly)
@@ -161,33 +160,15 @@ func getFsId(args ...interface{}) error {
 		if !errors.Is(err, context.Canceled) {
 			err := fmt.Errorf("Failed to get fs id list: %w", err)
 			appErr := &appError{err, "", http.StatusInternalServerError}
-			resChan <- &calResult{user, appErr}
+			resChan <- &calResult{err: appErr}
 			return nil
 		}
 		appErr := &appError{nil, "", http.StatusInternalServerError}
-		resChan <- &calResult{user, appErr}
+		resChan <- &calResult{err: appErr}
 		return nil
 	}
 
-	var objList []byte
-	if ret != nil {
-		objList, err = json.Marshal(ret)
-		if err != nil {
-			appErr := &appError{err, "", http.StatusInternalServerError}
-			resChan <- &calResult{user, appErr}
-			return nil
-		}
-	} else {
-		// when get obj list is nil, return []
-		objList = []byte{'[', ']'}
-	}
-
-	rsp.Header().Set("Content-Length", strconv.Itoa(len(objList)))
-	rsp.WriteHeader(http.StatusOK)
-	rsp.Write(objList)
-
-	resChan <- &calResult{user, nil}
-
+	resChan <- &calResult{fsIDs: &ret}
 	return nil
 }
 
@@ -765,11 +746,27 @@ func getJWTTokenCB(rsp http.ResponseWriter, r *http.Request) *appError {
 }
 
 func getFsObjIDCB(rsp http.ResponseWriter, r *http.Request) *appError {
-	recvChan := make(chan *calResult)
+	recvChan := make(chan *calResult, 1)
 
-	calFsIdPool.AddTask(recvChan, rsp, r)
+	calFsIdPool.AddTask(recvChan, r)
 	result := <-recvChan
-	return result.err
+	if result.err != nil {
+		return result.err
+	}
+
+	objList := []byte{'[', ']'}
+	if *result.fsIDs != nil {
+		var err error
+		objList, err = json.Marshal(result.fsIDs)
+		if err != nil {
+			return &appError{err, "", http.StatusInternalServerError}
+		}
+	}
+
+	rsp.Header().Set("Content-Length", strconv.Itoa(len(objList)))
+	rsp.WriteHeader(http.StatusOK)
+	rsp.Write(objList)
+	return nil
 }
 
 func headCommitOperCB(rsp http.ResponseWriter, r *http.Request) *appError {
