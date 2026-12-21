@@ -2259,6 +2259,11 @@ put_send_block_cb (evhtp_request_t *req, void *arg)
         goto out;
     }
 
+    if (!is_object_id_valid (block_id)) {
+        evhtp_send_reply (req, EVHTP_RES_BADREQ);
+        goto out;
+    }
+
     store_id = get_repo_store_id (htp_server, repo_id);
     if (!store_id) {
         evhtp_send_reply (req, EVHTP_RES_SERVERR);

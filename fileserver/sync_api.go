@@ -814,6 +814,11 @@ func putSendBlockCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return appErr
 	}
 
+	if !utils.IsObjectIDValid(blockID) {
+		msg := fmt.Sprintf("Block id %s is invalid", blockID)
+		return &appError{nil, msg, http.StatusBadRequest}
+	}
+
 	storeID, err := getRepoStoreID(repoID)
 	if err != nil {
 		err := fmt.Errorf("Failed to get repo store id by repo id %s: %v", repoID, err)
