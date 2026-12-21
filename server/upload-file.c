@@ -2359,6 +2359,13 @@ upload_read_cb (evhtp_request_t *req, evbuf_t *buf, void *arg)
                         goto out;
                     }
                     if (g_strcmp0 (fsm->input_name, "file") == 0) {
+                        // Resumable uploads must not span multiple files.
+                        if (fsm->rstart >= 0 && g_list_length (fsm->filenames) > 0) {
+                            seaf_warning("[upload] More files in one request.\n");
+                            res = EVHTP_RES_BADREQ;
+                            goto out;
+                        }
+
                         if (open_temp_file (fsm) < 0) {
                             seaf_warning ("[upload] Failed open temp file, errno:[%d]\n", errno);
                             res = EVHTP_RES_SERVERR;
