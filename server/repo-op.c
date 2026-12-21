@@ -5779,12 +5779,14 @@ detect_rename_revision (SeafRepo *repo,
         rc = diff_commits (p1, commit, &diff_res, FALSE);
         seaf_commit_unref (p1);
         if (rc < 0) {
+            g_list_free_full (diff_res, (GDestroyNotify)diff_entry_free);
             seaf_warning ("Failed to diff.\n");
             return FALSE;
         }
     } else {
         rc = diff_merge (commit, &diff_res, FALSE);
         if (rc < 0) {
+            g_list_free_full (diff_res, (GDestroyNotify)diff_entry_free);
             seaf_warning ("Failed to diff merge.\n");
             return FALSE;
         }

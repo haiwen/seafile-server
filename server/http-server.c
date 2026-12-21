@@ -1264,14 +1264,16 @@ should_ignore (const char *filename)
 }
 
 static gboolean
-include_invalid_path (SeafCommit *base_commit, SeafCommit *new_commit) {
+include_invalid_path (SeafCommit *base_commit, SeafCommit *new_commit, gboolean *diff_err) {
     GList *diff_entries = NULL;
     gboolean ret = FALSE;
 
     int rc = diff_commits (base_commit, new_commit, &diff_entries, FALSE);
     if (rc < 0) {
+        *diff_err = TRUE;
+        g_list_free_full (diff_entries, (GDestroyNotify)diff_entry_free);
         seaf_warning ("Failed to check invalid path.\n");
-        return FALSE;
+        return TRUE;
     }
 
     GList *ptr;
@@ -1351,8 +1353,12 @@ put_update_branch_cb (evhtp_request_t *req, void *arg)
         goto out;
     }
 
-    if (include_invalid_path (base, new_commit)) {
-        evhtp_send_reply (req, EVHTP_RES_BADREQ);
+    gboolean diff_err = FALSE;
+    if (include_invalid_path (base, new_commit, &diff_err)) {
+        if (diff_err)
+            evhtp_send_reply (req, EVHTP_RES_SERVERR);
+        else
+            evhtp_send_reply (req, EVHTP_RES_BADREQ);
         goto out;
     }
 

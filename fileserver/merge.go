@@ -16,6 +16,8 @@ import (
 	"github.com/haiwen/seafile-server/fileserver/utils"
 )
 
+const maxRecursiveDepth = 256
+
 type mergeOptions struct {
 	remoteRepoID    string
 	remoteHead      string
@@ -42,7 +44,7 @@ func mergeTrees(storeID string, roots []string, opt *mergeOptions) error {
 		trees = append(trees, dir)
 	}
 
-	err := mergeTreesRecursive(storeID, trees, "", opt)
+	err := mergeTreesRecursive(storeID, trees, "", 0, opt)
 	if err != nil {
 		err := fmt.Errorf("failed to merge trees: %v", err)
 		return err
@@ -51,7 +53,11 @@ func mergeTrees(storeID string, roots []string, opt *mergeOptions) error {
 	return nil
 }
 
-func mergeTreesRecursive(storeID string, trees []*fsmgr.SeafDir, baseDir string, opt *mergeOptions) error {
+func mergeTreesRecursive(storeID string, trees []*fsmgr.SeafDir, baseDir string, depth int, opt *mergeOptions) error {
+	if depth >= maxRecursiveDepth {
+		return fmt.Errorf("Recursion depth limit reached in repo %s", storeID)
+	}
+
 	var ptrs [3][]*fsmgr.SeafDirent
 	var mergedDents []*fsmgr.SeafDirent
 
@@ -109,7 +115,7 @@ func mergeTreesRecursive(storeID string, trees []*fsmgr.SeafDir, baseDir string,
 		}
 
 		if nDirs > 0 {
-			retDents, err := mergeDirectories(storeID, dents, baseDir, opt)
+			retDents, err := mergeDirectories(storeID, dents, baseDir, depth, opt)
 			if err != nil {
 				return err
 			}
@@ -240,7 +246,7 @@ func mergeEntries(storeID string, dents []*fsmgr.SeafDirent, baseDir string, opt
 	return mergedDents, nil
 }
 
-func mergeDirectories(storeID string, dents []*fsmgr.SeafDirent, baseDir string, opt *mergeOptions) ([]*fsmgr.SeafDirent, error) {
+func mergeDirectories(storeID string, dents []*fsmgr.SeafDirent, baseDir string, depth int, opt *mergeOptions) ([]*fsmgr.SeafDirent, error) {
 	var dirMask int
 	var mergedDents []*fsmgr.SeafDirent
 	var dirName string
@@ -306,7 +312,7 @@ func mergeDirectories(storeID string, dents []*fsmgr.SeafDirent, baseDir string,
 
 	newBaseDir := filepath.Join(baseDir, dirName)
 	newBaseDir = newBaseDir + "/"
-	err := mergeTreesRecursive(storeID, subDirs, newBaseDir, opt)
+	err := mergeTreesRecursive(storeID, subDirs, newBaseDir, depth+1, opt)
 	if err != nil {
 		err := fmt.Errorf("failed to merge trees: %v", err)
 		return nil, err
