@@ -2193,6 +2193,11 @@ func fastForwardOrMerge(user, token string, repo *repomgr.Repo, base, newCommit 
 		if retryCnt < 3 {
 			random := rand.Intn(10) + 1
 			time.Sleep(time.Duration(random*100) * time.Millisecond)
+			repoID := repo.ID
+			repo = repomgr.Get(repoID)
+			if repo == nil {
+				return fmt.Errorf("repo %s doesn't exist", repoID)
+			}
 			retryCnt++
 		} else {
 			err = fmt.Errorf("stop updating repo %s after 3 retries", repo.ID)
@@ -2252,6 +2257,9 @@ func genCommitNeedRetry(repo *repomgr.Repo, base *commitmgr.Commit, commit *comm
 			return false, err
 		}
 	} else {
+		if err := validateCommit(commit, currentHead); err != nil {
+			return false, err
+		}
 		mergedCommit = commit
 	}
 

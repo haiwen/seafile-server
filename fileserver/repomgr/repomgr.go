@@ -68,9 +68,9 @@ func Init(seafDB *sql.DB) {
 // Get returns Repo object by repo ID.
 func Get(id string) *Repo {
 	query := `SELECT r.repo_id, b.commit_id, v.origin_repo, v.path, v.base_commit FROM ` +
-		`Repo r LEFT JOIN Branch b ON r.repo_id = b.repo_id ` +
+		`Repo r LEFT JOIN Branch b ON r.repo_id = b.repo_id AND b.name = 'master' ` +
 		`LEFT JOIN VirtualRepo v ON r.repo_id = v.repo_id ` +
-		`WHERE r.repo_id = ? AND b.name = 'master'`
+		`WHERE r.repo_id = ?`
 
 	ctx, cancel := context.WithTimeout(context.Background(), option.DBOpTimeout)
 	defer cancel()
@@ -90,17 +90,22 @@ func Get(id string) *Repo {
 
 	repo := new(Repo)
 
+	var headCommitID sql.NullString
 	var originRepoID sql.NullString
 	var path sql.NullString
 	var baseCommitID sql.NullString
 	if rows.Next() {
-		err := rows.Scan(&repo.ID, &repo.HeadCommitID, &originRepoID, &path, &baseCommitID)
+		err := rows.Scan(&repo.ID, &headCommitID, &originRepoID, &path, &baseCommitID)
 		if err != nil {
 			log.Errorf("failed to scan sql rows : %v", err)
 			return nil
 		}
 	} else {
 		return nil
+	}
+
+	if headCommitID.Valid {
+		repo.HeadCommitID = headCommitID.String
 	}
 
 	if repo.HeadCommitID == "" {
@@ -200,9 +205,9 @@ func RepoToCommit(repo *Repo, commit *commitmgr.Commit) {
 func GetEx(id string) *Repo {
 	repo := new(Repo)
 	query := `SELECT r.repo_id, b.commit_id, v.origin_repo, v.path, v.base_commit FROM ` +
-		`Repo r LEFT JOIN Branch b ON r.repo_id = b.repo_id ` +
+		`Repo r LEFT JOIN Branch b ON r.repo_id = b.repo_id AND b.name = 'master' ` +
 		`LEFT JOIN VirtualRepo v ON r.repo_id = v.repo_id ` +
-		`WHERE r.repo_id = ? AND b.name = 'master'`
+		`WHERE r.repo_id = ?`
 
 	ctx, cancel := context.WithTimeout(context.Background(), option.DBOpTimeout)
 	defer cancel()
@@ -220,11 +225,12 @@ func GetEx(id string) *Repo {
 	}
 	defer rows.Close()
 
+	var headCommitID sql.NullString
 	var originRepoID sql.NullString
 	var path sql.NullString
 	var baseCommitID sql.NullString
 	if rows.Next() {
-		err := rows.Scan(&repo.ID, &repo.HeadCommitID, &originRepoID, &path, &baseCommitID)
+		err := rows.Scan(&repo.ID, &headCommitID, &originRepoID, &path, &baseCommitID)
 		if err != nil {
 			repo.IsCorrupted = true
 			return repo
@@ -235,6 +241,9 @@ func GetEx(id string) *Repo {
 		return repo
 	} else {
 		return nil
+	}
+	if headCommitID.Valid {
+		repo.HeadCommitID = headCommitID.String
 	}
 	if originRepoID.Valid {
 		repo.VirtualInfo = new(VRepoInfo)
