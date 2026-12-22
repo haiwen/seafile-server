@@ -226,7 +226,7 @@ send_reply_by_error_code (evhtp_request_t *req, int error_code)
 }
 
 static gboolean
-check_tmp_file_list (GList *tmp_files, int *error_code)
+check_tmp_file_list (GList *tmp_files, int *error_code, gint64 *total_size_out)
 {
     GList *ptr;
     char *tmp_file;
@@ -250,6 +250,9 @@ check_tmp_file_list (GList *tmp_files, int *error_code)
         *error_code = ERROR_SIZE;
         return FALSE;
     }
+
+    if (total_size_out)
+        *total_size_out = total_size;
 
     return TRUE;
 }
@@ -582,17 +585,13 @@ upload_api_cb(evhtp_request_t *req, void *arg)
         goto out;
     }
 
-    if (!check_tmp_file_list (fsm->files, &error_code))
+    gint64 total_size = 0;
+    if (!check_tmp_file_list (fsm->files, &error_code, &total_size))
         goto out;
 
-    gint64 content_len;
-    if (fsm->fsize > 0)
-        content_len = fsm->fsize;
-    else
-        content_len = get_content_length (req);
     if (seaf_quota_manager_check_quota_with_delta (seaf->quota_mgr,
                                                    fsm->repo_id,
-                                                   content_len) != 0) {
+                                                   total_size) != 0) {
         error_code = ERROR_QUOTA;
         goto out;
     }
@@ -659,7 +658,7 @@ upload_api_cb(evhtp_request_t *req, void *arg)
     char *oper = "web-file-upload";
     if (g_strcmp0(fsm->token_type, "upload-link") == 0)
         oper = "link-file-upload";
-    send_statistic_msg(fsm->repo_id, fsm->user, oper, (guint64)content_len);
+    send_statistic_msg(fsm->repo_id, fsm->user, oper, (guint64)total_size);
 
 out:
     g_free(new_parent_dir);
@@ -685,8 +684,16 @@ upload_raw_blks_api_cb(evhtp_request_t *req, void *arg)
     if (!fsm || fsm->state == RECV_ERROR)
         return;
 
-    if (!check_tmp_file_list (fsm->files, &error_code))
+    gint64 total_size = 0;
+    if (!check_tmp_file_list (fsm->files, &error_code, &total_size))
         goto out;
+
+    if (seaf_quota_manager_check_quota_with_delta (seaf->quota_mgr,
+                                                   fsm->repo_id,
+                                                   total_size) != 0) {
+        error_code = ERROR_QUOTA;
+        goto out;
+    }
 
     blockids_json = file_list_to_json (fsm->filenames);
     tmp_files_json = file_list_to_json (fsm->files);
@@ -709,8 +716,7 @@ upload_raw_blks_api_cb(evhtp_request_t *req, void *arg)
         }
         goto out;
     }
-    guint64 content_len = (guint64)get_content_length(req);
-    send_statistic_msg(fsm->repo_id, fsm->user, "web-file-upload", content_len);
+    send_statistic_msg(fsm->repo_id, fsm->user, "web-file-upload", (guint64)total_size);
 
     evbuffer_add (req->buffer_out, "\"OK\"", 4);
     send_success_reply (req);
@@ -1262,18 +1268,13 @@ upload_ajax_cb(evhtp_request_t *req, void *arg)
         goto out;
     }
 
-    if (!check_tmp_file_list (fsm->files, &error_code))
+    gint64 total_size = 0;
+    if (!check_tmp_file_list (fsm->files, &error_code, &total_size))
         goto out;
-
-    gint64 content_len;
-    if (fsm->fsize > 0)
-        content_len = fsm->fsize;
-    else
-        content_len = get_content_length (req);
 
     if (seaf_quota_manager_check_quota_with_delta (seaf->quota_mgr,
                                                    fsm->repo_id,
-                                                   content_len) != 0) {
+                                                   total_size) != 0) {
         error_code = ERROR_QUOTA;
         goto out;
     }
@@ -1332,7 +1333,7 @@ upload_ajax_cb(evhtp_request_t *req, void *arg)
     char *oper = "web-file-upload";
     if (g_strcmp0(fsm->token_type, "upload-link") == 0)
         oper = "link-file-upload";
-    send_statistic_msg(fsm->repo_id, fsm->user, oper, (guint64)content_len);
+    send_statistic_msg(fsm->repo_id, fsm->user, oper, (guint64)total_size);
 
 out:
     g_free (new_parent_dir);
@@ -1442,19 +1443,15 @@ update_api_cb(evhtp_request_t *req, void *arg)
     if (!check_parent_dir (req, fsm->repo_id, parent_dir))
         goto out;
 
-    if (!check_tmp_file_list (fsm->files, &error_code))
+    gint64 total_size = 0;
+    if (!check_tmp_file_list (fsm->files, &error_code, &total_size))
         goto out;
 
     head_id = evhtp_kv_find (req->uri->query, "head");
 
-    gint64 content_len;
-    if (fsm->fsize > 0)
-        content_len = fsm->fsize;
-    else
-        content_len = get_content_length (req);
     if (seaf_quota_manager_check_quota_with_delta (seaf->quota_mgr,
                                                    fsm->repo_id,
-                                                   content_len) != 0) {
+                                                   total_size) != 0) {
         error_code = ERROR_QUOTA;
         goto out;
     }
@@ -1824,7 +1821,8 @@ update_ajax_cb(evhtp_request_t *req, void *arg)
     if (!check_parent_dir (req, fsm->repo_id, parent_dir))
         goto out;
 
-    if (!check_tmp_file_list (fsm->files, &error_code))
+    gint64 total_size = 0;
+    if (!check_tmp_file_list (fsm->files, &error_code, &total_size))
         goto out;
 
     SeafStat st;
@@ -1838,10 +1836,9 @@ update_ajax_cb(evhtp_request_t *req, void *arg)
 
     head_id = evhtp_kv_find (req->uri->query, "head");
 
-    gint64 content_len = get_content_length (req);
     if (seaf_quota_manager_check_quota_with_delta (seaf->quota_mgr,
                                                    fsm->repo_id,
-                                                   content_len) != 0) {
+                                                   total_size) != 0) {
         error_code = ERROR_QUOTA;
         goto out;
     }
@@ -1870,7 +1867,7 @@ update_ajax_cb(evhtp_request_t *req, void *arg)
         }
         goto out;
     }
-    send_statistic_msg(fsm->repo_id, fsm->user, "web-file-upload", (guint64)content_len);
+    send_statistic_msg(fsm->repo_id, fsm->user, "web-file-upload", (guint64)total_size);
 
     char *json_ret = format_update_json_ret (filename, new_file_id, size);
 
@@ -2696,6 +2693,9 @@ upload_headers_cb (evhtp_request_t *req, evhtp_headers_t *hdr, void *arg)
 
     if (method == htp_method_POST || method == htp_method_PUT) {
         gint64 content_len = get_content_length (req);
+        if (content_len < 0) {
+            content_len = 0;
+        }
         if (fsize > 0) {
             content_len = fsize;
         }

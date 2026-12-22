@@ -416,7 +416,7 @@ seaf_quota_manager_check_quota_with_delta (SeafQuotaManager *mgr,
 
     user = seaf_repo_manager_get_repo_owner (seaf->repo_mgr, r_repo_id);
     if (user != NULL) {
-        if (g_strrstr (user, "dtable@seafile") != NULL)
+        if (g_strcmp0 (user, "dtable@seafile") == 0)
             goto out;
         quota = seaf_quota_manager_get_user_quota (mgr, user);
     } else {
@@ -434,6 +434,10 @@ seaf_quota_manager_check_quota_with_delta (SeafQuotaManager *mgr,
         goto out;
     }
 
+    if (delta > 0 && delta > G_MAXINT64 - usage) {
+        ret = 1;
+        goto out;
+    }
     if (delta != 0) {
         usage += delta;
     }
