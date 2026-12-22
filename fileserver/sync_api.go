@@ -226,7 +226,7 @@ func permissionCheckCB(rsp http.ResponseWriter, r *http.Request) *appError {
 	token := getAuthToken(r)
 	ip := getClientIPAddr(r)
 	if ip == "" {
-		err := fmt.Errorf("%s failed to get client ip", token)
+		err := errors.New("failed to get client ip")
 		return &appError{err, "", http.StatusInternalServerError}
 	}
 
@@ -938,8 +938,17 @@ func publishStatsEvent(rData *statsEventData) {
 }
 
 func validateCommit(commit, head *commitmgr.Commit) error {
+	// The C fileserver omits encrypted for unencrypted libraries.
+	encrypted, headEncrypted := commit.Encrypted, head.Encrypted
+	if encrypted == "" {
+		encrypted = "false"
+	}
+	if headEncrypted == "" {
+		headEncrypted = "false"
+	}
+
 	if commit.Version != head.Version ||
-		commit.Encrypted != head.Encrypted ||
+		encrypted != headEncrypted ||
 		commit.EncVersion != head.EncVersion ||
 		commit.Magic != head.Magic ||
 		commit.RandomKey != head.RandomKey ||
