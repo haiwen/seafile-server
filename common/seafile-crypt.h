@@ -77,7 +77,7 @@ seafile_generate_magic (int version, const char *repo_id,
                         const char *repo_salt,
                         char *magic);
 
-void
+int
 seafile_generate_pwd_hash (int version,
                            const char *repo_id,
                            const char *passwd,

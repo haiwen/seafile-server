@@ -3961,7 +3961,7 @@ seaf_repo_manager_create_new_repo (SeafRepoManager *mgr,
                                    GError **error)
 {
     char *repo_id = NULL;
-    char salt[65], magic[65], pwd_hash[65], random_key[97];
+    char salt[65], magic[65], pwd_hash[65] = {0}, random_key[97];
     const char *algo = pwd_hash_algo;
     const char *params = pwd_hash_params;
 
@@ -3972,7 +3972,11 @@ seaf_repo_manager_create_new_repo (SeafRepoManager *mgr,
             goto bad;
         }
         if (algo != NULL) {
-            seafile_generate_pwd_hash (enc_version, repo_id, passwd, salt, algo, params, pwd_hash);
+            if (seafile_generate_pwd_hash (enc_version, repo_id, passwd, salt, algo, params, pwd_hash) < 0) {
+                g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS,
+                             "Failed to generate password hash");
+                goto bad;
+            }
         } else {
             seafile_generate_magic (enc_version, repo_id, passwd, salt, magic);
         }

@@ -85,17 +85,22 @@ do_create_virtual_repo (SeafRepoManager *mgr,
         repo->enc_version = origin_repo->enc_version;
         if (repo->enc_version >= 3)
             memcpy (repo->salt, origin_repo->salt, 64);
-            if (origin_repo->pwd_hash_algo)
-                repo->pwd_hash_algo = g_strdup (origin_repo->pwd_hash_algo);
-            if (origin_repo->pwd_hash_params)
-                repo->pwd_hash_params = g_strdup (origin_repo->pwd_hash_params);
-            if (repo->pwd_hash_algo) {
-                seafile_generate_pwd_hash (repo->enc_version, repo_id, passwd, repo->salt,
-                                           repo->pwd_hash_algo, repo->pwd_hash_params, repo->pwd_hash);
-                memcpy (repo->magic, repo->pwd_hash, 32);
-            } else
-                seafile_generate_magic (repo->enc_version, repo_id, passwd, repo->salt,
-                                        repo->magic);
+        if (origin_repo->pwd_hash_algo)
+            repo->pwd_hash_algo = g_strdup (origin_repo->pwd_hash_algo);
+        if (origin_repo->pwd_hash_params)
+            repo->pwd_hash_params = g_strdup (origin_repo->pwd_hash_params);
+        if (repo->pwd_hash_algo) {
+            if (seafile_generate_pwd_hash (repo->enc_version, repo_id, passwd, repo->salt,
+                                           repo->pwd_hash_algo, repo->pwd_hash_params, repo->pwd_hash) < 0) {
+                g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_INTERNAL,
+                             "Failed to generate password hash");
+                ret = -1;
+                goto out;
+            }
+            memcpy (repo->magic, repo->pwd_hash, 32);
+        } else
+            seafile_generate_magic (repo->enc_version, repo_id, passwd, repo->salt,
+                                    repo->magic);
         if (repo->enc_version >= 2)
             memcpy (repo->random_key, origin_repo->random_key, 96);
     }
@@ -294,8 +299,12 @@ create_virtual_repo_common (SeafRepoManager *mgr,
     }
 
     if (do_create_virtual_repo (mgr, origin_repo, repo_id, repo_name, repo_desc,
-                                dir_id, owner, passwd, error) < 0)
+                                dir_id, owner, passwd, error) < 0) {
+        seaf_db_statement_query (mgr->seaf->db,
+                                 "DELETE FROM VirtualRepo WHERE repo_id = ?",
+                                 1, "string", repo_id);
         goto error;
+    }
 
     /* The size of virtual repo is non-zero at the beginning. */
     update_repo_size (repo_id);

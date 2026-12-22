@@ -41,16 +41,22 @@ pbkdf2_sha256_derive_key (const char *data_in, int in_len,
                           Pbkdf2Params *params,
                           unsigned char *key)
 {
+    if (!salt || !params)
+        return -1;
+
     int iteration = params->iteration;
 
     unsigned char salt_bin[32] = {0};
     hex_to_rawdata (salt, salt_bin, 32);
 
-    PKCS5_PBKDF2_HMAC (data_in, in_len,
-                       salt_bin, sizeof(salt_bin),
-                       iteration,
-                       EVP_sha256(),
-                       32, key);
+    if (PKCS5_PBKDF2_HMAC (data_in, in_len,
+                           salt_bin, sizeof(salt_bin),
+                           iteration,
+                           EVP_sha256(),
+                           32, key) != 1) {
+        seaf_warning ("Failed to derive key with PBKDF2-SHA256.\n");
+        return -1;
+    }
     return 0;
 }
 
@@ -110,13 +116,30 @@ argon2id_derive_key (const char *data_in, int in_len,
                      Argon2idParams *params,
                      unsigned char *key)
 {
+    if (!salt || !params)
+        return -1;
+
+    if (params->time_cost <= 0 || params->time_cost > G_MAXUINT32 ||
+        params->memory_cost <= 0 || params->memory_cost > G_MAXUINT32 ||
+        params->parallelism <= 0 || params->parallelism > G_MAXUINT32) {
+        seaf_warning ("Invalid Argon2id parameters.\n");
+        return -1;
+    }
+
     unsigned char salt_bin[32] = {0};
     hex_to_rawdata (salt, salt_bin, 32);
 
-    argon2id_hash_raw(params->time_cost, params->memory_cost, params->parallelism,
-                      data_in, in_len,
-                      salt_bin, sizeof(salt_bin),
-                      key, 32);
+    int rc = argon2id_hash_raw ((uint32_t)params->time_cost,
+                                (uint32_t)params->memory_cost,
+                                (uint32_t)params->parallelism,
+                                data_in, in_len,
+                                salt_bin, sizeof(salt_bin),
+                                key, 32);
+    if (rc != ARGON2_OK) {
+        seaf_warning ("Failed to derive key with Argon2id: %s.\n",
+                      argon2_error_message (rc));
+        return -1;
+    }
 
     return 0;
 }
