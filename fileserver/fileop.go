@@ -656,7 +656,7 @@ func parseRange(byteRanges string, fileSize uint64) (uint64, uint64, bool) {
 			return 0, 0, false
 		}
 		if retByte > fileSize {
-			return 0, 0, false
+			retByte = fileSize
 		}
 		startByte = fileSize - retByte
 		endByte = fileSize - 1
@@ -1815,7 +1815,9 @@ func parseUploadHeaders(r *http.Request) (*recvData, *appError) {
 
 	ranges := r.Header.Get("Content-Range")
 	if ranges != "" {
-		parseContentRange(ranges, fsm)
+		if ok := parseContentRange(ranges, fsm); !ok {
+			return nil, &appError{nil, "Invalid Seafile-Content-Range.", http.StatusBadRequest}
+		}
 	}
 
 	var contentLen int64
