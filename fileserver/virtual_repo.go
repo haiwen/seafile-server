@@ -232,6 +232,10 @@ func cleanupVirtualRepos(repoID string) error {
 }
 
 func handleMissingVirtualRepo(repo *repomgr.Repo, head *commitmgr.Commit, vInfo *repomgr.VRepoInfo) (string, error) {
+	if !head.ParentID.Valid || head.ParentID.String == "" {
+		return "", fmt.Errorf("invalid parent id in commit %s/%s", head.RepoID, head.CommitID)
+	}
+
 	parent, err := commitmgr.Load(head.RepoID, head.ParentID.String)
 	if err != nil {
 		err := fmt.Errorf("failed to load commit %s/%s : %v", head.RepoID, head.ParentID.String, err)

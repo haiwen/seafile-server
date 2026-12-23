@@ -2591,7 +2591,7 @@ parse_range_val (evhtp_headers_t *hdr, gint64 *rstart,
     }
 
     start = strtoll (tmp, &next, 10);
-    if ((start == 0 && next == tmp) || *next != '-') {
+    if (next == tmp || start < 0 || *next != '-') {
         return FALSE;
     }
 
