@@ -2791,6 +2791,8 @@ func chunkingWorker(ctx context.Context, wg *sync.WaitGroup, chunkJobs chan chun
 	defer func() {
 		if err := recover(); err != nil {
 			log.Errorf("panic: %v\n%s", err, debug.Stack())
+			result := chunkingResult{-1, "", fmt.Errorf("%v", err)}
+			res <- result
 		}
 		wg.Done()
 	}()
