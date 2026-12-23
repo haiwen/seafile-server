@@ -2792,6 +2792,7 @@ func chunkingWorker(ctx context.Context, wg *sync.WaitGroup, chunkJobs chan chun
 		if err := recover(); err != nil {
 			log.Errorf("panic: %v\n%s", err, debug.Stack())
 		}
+		wg.Done()
 	}()
 	for job := range chunkJobs {
 		select {
@@ -2799,7 +2800,6 @@ func chunkingWorker(ctx context.Context, wg *sync.WaitGroup, chunkJobs chan chun
 			err := context.Canceled
 			result := chunkingResult{-1, "", err}
 			res <- result
-			wg.Done()
 			return
 		default:
 		}
@@ -2810,7 +2810,6 @@ func chunkingWorker(ctx context.Context, wg *sync.WaitGroup, chunkJobs chan chun
 		result := chunkingResult{idx, blkID, err}
 		res <- result
 	}
-	wg.Done()
 }
 
 func chunkFile(job chunkingData) (string, error) {
