@@ -1378,29 +1378,12 @@ func doUpload(rsp http.ResponseWriter, r *http.Request, fsm *recvData, isAjax bo
 		return &appError{nil, msg, http.StatusForbidden}
 	}
 
-	if err := checkTmpFileList(fsm); err != nil {
-		return err
+	totalSize, appErr := checkTmpFileList(fsm)
+	if appErr != nil {
+		return appErr
 	}
 
-	var contentLen int64
-	if fsm.fsize > 0 {
-		contentLen = fsm.fsize
-	} else {
-		lenstr := r.Header.Get("Content-Length")
-		if lenstr == "" {
-			contentLen = -1
-		} else {
-			tmpLen, err := strconv.ParseInt(lenstr, 10, 64)
-			if err != nil {
-				msg := "Internal error.\n"
-				err := fmt.Errorf("failed to parse content len: %v", err)
-				return &appError{err, msg, http.StatusInternalServerError}
-			}
-			contentLen = tmpLen
-		}
-	}
-
-	ret, err := checkQuota(repoID, contentLen)
+	ret, err := checkQuota(repoID, totalSize)
 	if err != nil {
 		msg := "Internal error.\n"
 		err := fmt.Errorf("failed to check quota: %v", err)
@@ -1425,7 +1408,7 @@ func doUpload(rsp http.ResponseWriter, r *http.Request, fsm *recvData, isAjax bo
 		oper = "link-file-upload"
 	}
 
-	sendStatisticMsg(repoID, user, oper, uint64(contentLen))
+	sendStatisticMsg(repoID, user, oper, uint64(totalSize))
 
 	return nil
 }
@@ -1820,9 +1803,9 @@ func parseUploadHeaders(r *http.Request) (*recvData, *appError) {
 		if contentLen < 0 {
 			contentLen = 0
 		}
-		if fsm.fsize > 0 {
-			contentLen = fsm.fsize
-		}
+	}
+	if fsm.fsize > 0 {
+		contentLen = fsm.fsize
 	}
 	if err := checkQuotaByContentLength(r, repoID, contentLen); err != nil {
 		return nil, err
@@ -2896,15 +2879,15 @@ func writeChunk(repoID string, input []byte, blkSize int64, cryptKey *seafileCry
 	return blkID, nil
 }
 
-func checkTmpFileList(fsm *recvData) *appError {
+func checkTmpFileList(fsm *recvData) (int64, *appError) {
 	var totalSize int64
-	if fsm.rstart >= 0 {
+	if len(fsm.files) > 0 {
 		for _, tmpFile := range fsm.files {
 			fileInfo, err := os.Stat(tmpFile)
 			if err != nil {
 				msg := "Internal error.\n"
 				err := fmt.Errorf("[upload] Failed to stat temp file %s", tmpFile)
-				return &appError{err, msg, http.StatusInternalServerError}
+				return 0, &appError{err, msg, http.StatusInternalServerError}
 			}
 			totalSize += fileInfo.Size()
 		}
@@ -2916,10 +2899,10 @@ func checkTmpFileList(fsm *recvData) *appError {
 
 	if option.MaxUploadSize > 0 && uint64(totalSize) > option.MaxUploadSize {
 		msg := "File size is too large.\n"
-		return &appError{nil, msg, seafHTTPResTooLarge}
+		return 0, &appError{nil, msg, seafHTTPResTooLarge}
 	}
 
-	return nil
+	return totalSize, nil
 }
 
 func checkParentDir(repoID string, parentDir string) *appError {
@@ -3351,29 +3334,12 @@ func doUpdate(rsp http.ResponseWriter, r *http.Request, fsm *recvData, isAjax bo
 		return err
 	}
 
-	if err := checkTmpFileList(fsm); err != nil {
-		return err
+	totalSize, appErr := checkTmpFileList(fsm)
+	if appErr != nil {
+		return appErr
 	}
 
-	var contentLen int64
-	if fsm.fsize > 0 {
-		contentLen = fsm.fsize
-	} else {
-		lenstr := r.Header.Get("Content-Length")
-		if lenstr == "" {
-			contentLen = -1
-		} else {
-			tmpLen, err := strconv.ParseInt(lenstr, 10, 64)
-			if err != nil {
-				msg := "Internal error.\n"
-				err := fmt.Errorf("failed to parse content len: %v", err)
-				return &appError{err, msg, http.StatusInternalServerError}
-			}
-			contentLen = tmpLen
-		}
-	}
-
-	ret, err := checkQuota(repoID, contentLen)
+	ret, err := checkQuota(repoID, totalSize)
 	if err != nil {
 		msg := "Internal error.\n"
 		err := fmt.Errorf("failed to check quota: %v", err)
@@ -3395,7 +3361,7 @@ func doUpdate(rsp http.ResponseWriter, r *http.Request, fsm *recvData, isAjax bo
 	}
 
 	oper := "web-file-upload"
-	sendStatisticMsg(repoID, user, oper, uint64(contentLen))
+	sendStatisticMsg(repoID, user, oper, uint64(totalSize))
 
 	return nil
 }
@@ -3692,6 +3658,11 @@ func doUploadBlks(rsp http.ResponseWriter, r *http.Request, fsm *recvData) *appE
 }
 
 func commitFileBlocks(repoID, parentDir, fileName, blockIDsJSON, user string, fileSize int64, replace bool, lastModify int64) (string, *appError) {
+	if fileSize < 0 {
+		msg := "Invalid file size.\n"
+		return "", &appError{nil, msg, http.StatusBadRequest}
+	}
+
 	repo := repomgr.Get(repoID)
 	if repo == nil {
 		msg := "Failed to get repo.\n"
@@ -3861,28 +3832,28 @@ func doUploadRawBlks(rsp http.ResponseWriter, r *http.Request, fsm *recvData) *a
 		return &appError{nil, msg, http.StatusBadRequest}
 	}
 
-	if err := checkTmpFileList(fsm); err != nil {
-		return err
+	totalSize, appErr := checkTmpFileList(fsm)
+	if appErr != nil {
+		return appErr
+	}
+
+	ret, err := checkQuota(repoID, totalSize)
+	if err != nil {
+		msg := "Internal error.\n"
+		err := fmt.Errorf("failed to check quota: %v", err)
+		return &appError{err, msg, http.StatusInternalServerError}
+	}
+	if ret == 1 {
+		msg := "Out of quota.\n"
+		return &appError{nil, msg, seafHTTPResNoQuota}
 	}
 
 	if err := postBlocks(repoID, user, fsm); err != nil {
 		return err
 	}
 
-	var contentLen int64
-	lenstr := r.Header.Get("Content-Length")
-	if lenstr != "" {
-		conLen, err := strconv.ParseInt(lenstr, 10, 64)
-		if err != nil {
-			msg := "Internal error.\n"
-			err := fmt.Errorf("failed to parse content len: %v", err)
-			return &appError{err, msg, http.StatusInternalServerError}
-		}
-		contentLen = conLen
-	}
-
 	oper := "web-file-upload"
-	sendStatisticMsg(repoID, user, oper, uint64(contentLen))
+	sendStatisticMsg(repoID, user, oper, uint64(totalSize))
 
 	rsp.Header().Set("Content-Type", "application/json; charset=utf-8")
 	rsp.Write([]byte("\"OK\""))

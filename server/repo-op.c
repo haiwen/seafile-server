@@ -1536,6 +1536,13 @@ seaf_repo_manager_commit_file_blocks (SeafRepoManager *mgr,
     char *gc_id = NULL;
     int ret = 0;
 
+    if (file_size < 0) {
+        seaf_warning ("[post-blks] Invalid file size %"G_GINT64_FORMAT".\n", file_size);
+        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS,
+                     "Invalid file size");
+        return -1;
+    }
+
     blockids = json_to_file_list (blockids_json);
 
     GET_REPO_OR_FAIL(repo, repo_id);

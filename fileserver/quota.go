@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 
 	"github.com/haiwen/seafile-server/fileserver/option"
 	"github.com/haiwen/seafile-server/fileserver/repomgr"
@@ -52,6 +53,9 @@ func checkQuota(repoID string, delta int64) (int, error) {
 	if err != nil || usage < 0 {
 		err := fmt.Errorf("failed to get user usage: %v", err)
 		return -1, err
+	}
+	if delta > 0 && delta > math.MaxInt64-usage {
+		return 1, nil
 	}
 	usage += delta
 	if usage >= quota {
