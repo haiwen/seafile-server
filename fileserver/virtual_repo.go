@@ -23,7 +23,14 @@ const mergeVirtualRepoWorkerNumber = 5
 
 var mergeVirtualRepoPool *workerpool.WorkPool
 
-var runningRepo = make(map[string]struct{})
+type MergeState int
+
+const (
+	mergeRunning MergeState = iota
+	mergeWaiting
+)
+
+var runningRepo = make(map[string]MergeState)
 var runningRepoMutex sync.Mutex
 
 func virtualRepoInit() {
@@ -43,21 +50,23 @@ func mergeVirtualRepo(args ...interface{}) error {
 	if virtual {
 		runningRepoMutex.Lock()
 		if _, ok := runningRepo[repoID]; ok {
-			log.Debugf("a task for repo %s is already running", repoID)
-			go mergeVirtualRepoPool.AddTask(repoID)
+			runningRepo[repoID] = mergeWaiting
 			runningRepoMutex.Unlock()
 			return nil
 		}
-		runningRepo[repoID] = struct{}{}
+		runningRepo[repoID] = mergeRunning
 		runningRepoMutex.Unlock()
 
-		err := mergeRepo(repoID)
-		if err != nil {
+		if err := mergeRepo(repoID); err != nil {
 			log.Errorf("%v", err)
 		}
 		runningRepoMutex.Lock()
+		waiting := runningRepo[repoID] == mergeWaiting
 		delete(runningRepo, repoID)
 		runningRepoMutex.Unlock()
+		if waiting {
+			go mergeVirtualRepoPool.AddTask(repoID)
+		}
 
 		go updateSizePool.AddTask(repoID)
 
@@ -75,21 +84,23 @@ func mergeVirtualRepo(args ...interface{}) error {
 		}
 		runningRepoMutex.Lock()
 		if _, ok := runningRepo[id]; ok {
-			log.Debugf("a task for repo %s is already running", id)
-			go mergeVirtualRepoPool.AddTask(id)
+			runningRepo[id] = mergeWaiting
 			runningRepoMutex.Unlock()
 			continue
 		}
-		runningRepo[id] = struct{}{}
+		runningRepo[id] = mergeRunning
 		runningRepoMutex.Unlock()
 
-		err := mergeRepo(id)
-		if err != nil {
+		if err := mergeRepo(id); err != nil {
 			log.Errorf("%v", err)
 		}
 		runningRepoMutex.Lock()
+		waiting := runningRepo[id] == mergeWaiting
 		delete(runningRepo, id)
 		runningRepoMutex.Unlock()
+		if waiting {
+			go mergeVirtualRepoPool.AddTask(id)
+		}
 	}
 
 	go updateSizePool.AddTask(repoID)
@@ -309,23 +320,20 @@ func editRepo(repoID, name, desc, user string) error {
 		return err
 	}
 
-	var retryCnt int
-	for retry, err := editRepoNeedRetry(repoID, name, desc, user); err != nil || retry; {
+	for retryCnt := 0; ; retryCnt++ {
+		retry, err := editRepoNeedRetry(repoID, name, desc, user)
 		if err != nil {
-			err := fmt.Errorf("failed to edit repo: %v", err)
-			return err
+			return fmt.Errorf("failed to edit repo: %v", err)
 		}
-		if retryCnt < 3 {
-			random := rand.Intn(10) + 1
-			time.Sleep(time.Duration(random*100) * time.Millisecond)
-			retryCnt++
-		} else {
-			err := fmt.Errorf("stop edit repo %s after 3 retries", repoID)
-			return err
+		if !retry {
+			return nil
 		}
+		if retryCnt == 3 {
+			return fmt.Errorf("stop edit repo %s after 3 retries", repoID)
+		}
+		random := rand.Intn(10) + 1
+		time.Sleep(time.Duration(random*100) * time.Millisecond)
 	}
-
-	return nil
 }
 
 func editRepoNeedRetry(repoID, name, desc, user string) (bool, error) {

@@ -897,7 +897,7 @@ func getFileCountInfo(repoID, dirID string) (*FileCountInfo, error) {
 				err := fmt.Errorf("failed to get file count: %v", err)
 				return nil, err
 			}
-			info.DirCount = tmpInfo.DirCount + 1
+			info.DirCount += tmpInfo.DirCount + 1
 			info.FileCount += tmpInfo.FileCount
 			info.Size += tmpInfo.Size
 		} else {
