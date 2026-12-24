@@ -305,6 +305,9 @@ func accessV2CB(rsp http.ResponseWriter, r *http.Request) *appError {
 		msg := "Invalid file_path\n"
 		return &appError{nil, msg, http.StatusBadRequest}
 	}
+	if fileID == "" {
+		return &appError{nil, "Invalid file id", http.StatusBadRequest}
+	}
 
 	etag := r.Header.Get("If-None-Match")
 	if etag == fileID {
@@ -641,7 +644,7 @@ func parseRange(byteRanges string, fileSize uint64) (uint64, uint64, bool) {
 	start := strings.Index(byteRanges, "=")
 	end := strings.Index(byteRanges, "-")
 
-	if end < 0 {
+	if start < 0 || end <= start {
 		return 0, 0, false
 	}
 
@@ -651,6 +654,9 @@ func parseRange(byteRanges string, fileSize uint64) (uint64, uint64, bool) {
 		retByte, err := strconv.ParseUint(byteRanges[end+1:], 10, 64)
 		if err != nil || retByte == 0 {
 			return 0, 0, false
+		}
+		if retByte > fileSize {
+			retByte = fileSize
 		}
 		startByte = fileSize - retByte
 		endByte = fileSize - 1
@@ -1809,7 +1815,9 @@ func parseUploadHeaders(r *http.Request) (*recvData, *appError) {
 
 	ranges := r.Header.Get("Content-Range")
 	if ranges != "" {
-		parseContentRange(ranges, fsm)
+		if ok := parseContentRange(ranges, fsm); !ok {
+			return nil, &appError{nil, "Invalid Seafile-Content-Range.", http.StatusBadRequest}
+		}
 	}
 
 	var contentLen int64
@@ -2959,7 +2967,7 @@ func parseContentRange(ranges string, fsm *recvData) bool {
 	end := strings.Index(ranges, "-")
 	slash := strings.Index(ranges, "/")
 
-	if start < 0 || end < 0 || slash < 0 {
+	if start < 0 || end <= start+len("bytes") || slash <= end {
 		return false
 	}
 
@@ -4128,6 +4136,9 @@ func accessLinkCB(rsp http.ResponseWriter, r *http.Request) *appError {
 	if err != nil {
 		msg := "Invalid file_path\n"
 		return &appError{nil, msg, http.StatusBadRequest}
+	}
+	if fileID == "" {
+		return &appError{nil, "Invalid file id", http.StatusBadRequest}
 	}
 
 	// Check for file changes by comparing the ETag in the If-None-Match header with the file ID. Set no-cache to allow clients to validate file changes before using the cache.

@@ -116,8 +116,8 @@ func metricsHandler() {
 func MetricMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := metricMgr.AddReq(r.URL.Path, r.Method)
+		defer metricMgr.DecReq(req)
 		next.ServeHTTP(w, r)
-		metricMgr.DecReq(req)
 	})
 }
 
