@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"reflect"
-	"runtime/debug"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -74,7 +74,10 @@ func Notify(msg *Message) {
 			userList = make(map[string]struct{})
 			userList[event.User] = struct{}{}
 		} else if event.Group != -1 {
-			userList = getGroupMembers(event.Group)
+			userList, err = getGroupMembers(event.Group)
+			if err != nil {
+				return
+			}
 		}
 	case "comment-update":
 		var event CommentEvent
@@ -88,80 +91,107 @@ func Notify(msg *Message) {
 		return
 	}
 
-	clients := make(map[uint64]*Client)
-
 	subMutex.RLock()
 	subscribers := subscriptions[repoID]
 	if subscribers == nil {
 		subMutex.RUnlock()
 		return
 	}
+	clients := make([]*Client, 0, len(subscribers))
+	for _, subscription := range subscribers {
+		if needToNotif(userList, subscription.User) {
+			clients = append(clients, subscription.Client)
+		}
+	}
 	subMutex.RUnlock()
 
-	subscribers.Mutex.RLock()
-	for clientID, client := range subscribers.Clients {
-		clients[clientID] = client
+	if len(clients) == 0 {
+		return
 	}
-	subscribers.Mutex.RUnlock()
 
-	go func() {
-		defer func() {
-			if err := recover(); err != nil {
-				log.Printf("panic: %v\n%s", err, debug.Stack())
-			}
-		}()
-		// In order to avoid being blocked on a Client for a long time, it is necessary to write WCh in a non-blocking way,
-		// and the waiting WCh needs to be blocked and processed after other Clients have finished writing.
-		value := reflect.ValueOf(msg)
-		var branches []reflect.SelectCase
-		for _, client := range clients {
-			if !needToNotif(userList, client.User) {
-				continue
-			}
-			branch := reflect.SelectCase{Dir: reflect.SelectSend, Chan: reflect.ValueOf(client.WCh), Send: value}
-			branches = append(branches, branch)
-		}
-
-		for len(branches) != 0 {
-			index, _, _ := reflect.Select(branches)
-			branches = append(branches[:index], branches[index+1:]...)
-		}
-	}()
+	enqueueNotifications(msg, clients)
 }
 
-func getGroupMembers(group int) map[string]struct{} {
+func enqueueNotifications(msg *Message, clients []*Client) {
+	// reflect.Select limits the number of cases in each batch.
+	const maxSelectCases = 1024
+	var pending []reflect.SelectCase
+	value := reflect.ValueOf(msg)
+
+	for _, client := range clients {
+		closed := client.ConnCloser.HasBeenClosed()
+		select {
+		case <-closed:
+			continue
+		default:
+		}
+		select {
+		case <-closed:
+		case client.WCh <- msg:
+		default:
+			pending = append(pending,
+				reflect.SelectCase{Dir: reflect.SelectSend, Chan: reflect.ValueOf(client.WCh), Send: value},
+				reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(closed)},
+			)
+			if len(pending) == maxSelectCases {
+				go sendPendingNotifications(pending)
+				pending = nil
+			}
+		}
+	}
+	if len(pending) != 0 {
+		go sendPendingNotifications(pending)
+	}
+}
+
+func sendPendingNotifications(cases []reflect.SelectCase) {
+	const casesPerClient = 2
+	for len(cases) != 0 {
+		start, _, _ := reflect.Select(cases)
+		if start%casesPerClient != 0 {
+			start--
+		}
+		cases = append(cases[:start], cases[start+casesPerClient:]...)
+	}
+}
+
+func getGroupMembers(group int) (map[string]struct{}, error) {
 	query := `SELECT user_name FROM GroupUser WHERE group_id = ?`
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	stmt, err := ccnetDB.PrepareContext(ctx, query)
 	if err != nil {
 		log.Printf("failed to prepare sql: %s：%v", query, err)
-		return nil
+		return nil, err
 	}
 	defer stmt.Close()
 
 	rows, err := stmt.QueryContext(ctx, group)
 	if err != nil {
 		log.Printf("failed to query sql: %v", err)
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 
 	userList := make(map[string]struct{})
-	var userName string
+	var userName sql.NullString
 
 	for rows.Next() {
-		if err := rows.Scan(&userName); err == nil {
-			userList[userName] = struct{}{}
+		if err := rows.Scan(&userName); err != nil {
+			log.Printf("failed to scan group member: %v", err)
+			return nil, err
+		}
+		if userName.Valid {
+			userList[userName.String] = struct{}{}
 		}
 	}
 
 	if err := rows.Err(); err != nil {
 		log.Printf("failed to scan sql rows: %v", err)
-		return nil
+		return nil, err
 	}
 
-	return userList
+	return userList, nil
 }
 
 func needToNotif(userList map[string]struct{}, user string) bool {
