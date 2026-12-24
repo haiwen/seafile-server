@@ -48,6 +48,7 @@ const (
 	blockMapCacheExpiretime   int64 = 3600 * 24
 	fileopCleaningIntervalSec       = 3600
 	duplicateNamesCount             = 1000
+	maxBlockSize                    = 64 * 1024 * 1024
 )
 
 var (
@@ -428,7 +429,21 @@ func doFile(rsp http.ResponseWriter, r *http.Request, repo *repomgr.Repo, fileID
 	}
 
 	if cryptKey != nil {
+		blockSizeLimit := max(maxBlockSize, option.FixedBlockSize)
+		needCheckBlockSize := file.FileSize > blockSizeLimit
 		for _, blkID := range file.BlkIDs {
+			if needCheckBlockSize {
+				size, err := blockmgr.Stat(repo.StoreID, blkID)
+				if err != nil {
+					log.Errorf("failed to stat block %s : %v", blkID, err)
+					return nil
+				}
+				if uint64(size) > blockSizeLimit {
+					log.Errorf("block %s size exceeds %d bytes", blkID, blockSizeLimit)
+					return nil
+				}
+			}
+
 			var buf bytes.Buffer
 			err := blockmgr.Read(repo.StoreID, blkID, &buf)
 			if err != nil {
@@ -559,6 +574,9 @@ func doFileRange(rsp http.ResponseWriter, r *http.Request, repo *repomgr.Repo, f
 		}
 	}
 
+	blockSizeLimit := max(maxBlockSize, option.FixedBlockSize)
+	needCheckBlockSize := file.FileSize > blockSizeLimit
+
 	// Read block from the start block and specified position
 	var i int
 	for ; i < len(file.BlkIDs); i++ {
@@ -567,6 +585,18 @@ func doFileRange(rsp http.ResponseWriter, r *http.Request, repo *repomgr.Repo, f
 		}
 
 		blkID := file.BlkIDs[i]
+		if needCheckBlockSize {
+			size, err := blockmgr.Stat(repo.StoreID, blkID)
+			if err != nil {
+				log.Errorf("failed to stat block %s : %v", blkID, err)
+				return nil
+			}
+			if uint64(size) > blockSizeLimit {
+				log.Errorf("block %s size exceeds %d bytes", blkID, blockSizeLimit)
+				return nil
+			}
+		}
+
 		var buf bytes.Buffer
 		if end-start+1 <= blkSize[i]-pos {
 			err := blockmgr.Read(repo.StoreID, blkID, &buf)
@@ -603,6 +633,18 @@ func doFileRange(rsp http.ResponseWriter, r *http.Request, repo *repomgr.Repo, f
 		blkID := file.BlkIDs[i]
 		var buf bytes.Buffer
 		if end-start+1 <= blkSize[i] {
+			if needCheckBlockSize {
+				size, err := blockmgr.Stat(repo.StoreID, blkID)
+				if err != nil {
+					log.Errorf("failed to stat block %s : %v", blkID, err)
+					return nil
+				}
+				if uint64(size) > blockSizeLimit {
+					log.Errorf("block %s size exceeds %d bytes", blkID, blockSizeLimit)
+					return nil
+				}
+			}
+
 			err := blockmgr.Read(repo.StoreID, blkID, &buf)
 			if err != nil {
 				if !isNetworkErr(err) {
