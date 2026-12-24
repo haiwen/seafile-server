@@ -3955,7 +3955,11 @@ func postBlocks(repoID, user string, fsm *recvData) *appError {
 }
 
 func indexRawBlocks(repoID string, blockIDs []string, fileHeaders []*multipart.FileHeader) error {
+	blockSizeLimit := max(maxBlockSize, option.FixedBlockSize) + 32
 	for i, handler := range fileHeaders {
+		if uint64(handler.Size) > blockSizeLimit {
+			return fmt.Errorf("block size exceeds %d bytes", blockSizeLimit)
+		}
 		var buf bytes.Buffer
 		f, err := handler.Open()
 		if err != nil {
