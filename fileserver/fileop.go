@@ -48,7 +48,8 @@ const (
 	blockMapCacheExpiretime   int64 = 3600 * 24
 	fileopCleaningIntervalSec       = 3600
 	duplicateNamesCount             = 1000
-	maxBlockSize                    = 64 * 1024 * 1024
+	// 32 is the padding for encrypted repo
+	maxBlockSize = 64*1024*1024 + 32
 )
 
 var (
