@@ -52,11 +52,6 @@ enum UploadError {
     ERROR_UPLOAD_OFFSET,
 };
 
-typedef struct Progress {
-    gint64 uploaded;
-    gint64 size;
-} Progress;
-
 typedef struct RecvFSM {
     int state;
 
@@ -78,10 +73,6 @@ typedef struct RecvFSM {
     int fd;
     char *resumable_tmp_file;        /* resumable upload tmp file path. In resumable uploads, contents of the chunks are appended to this tmp file. */
 
-    /* For upload progress. */
-    char *progress_id;
-    Progress *progress;
-
     char *token_type; /* For sending statistic type */
 
     gboolean need_idx_progress;
@@ -93,8 +84,6 @@ typedef struct RecvFSM {
 
 #define MAX_CONTENT_LINE 10240
 
-static GHashTable *upload_progress;
-static pthread_mutex_t pg_lock;
 static int
 write_block_data_to_tmp_file (RecvFSM *fsm, const char *parent_dir,
                               const char *file_name,
@@ -1944,15 +1933,6 @@ upload_finish_cb (evhtp_request_t *req, void *arg)
 
     evbuffer_free (fsm->line);
 
-    if (fsm->progress_id) {
-        pthread_mutex_lock (&pg_lock);
-        g_hash_table_remove (upload_progress, fsm->progress_id);
-        pthread_mutex_unlock (&pg_lock);
-
-        /* fsm->progress has been free'd by g_hash_table_remove(). */
-        g_free (fsm->progress_id);
-    }
-
     g_free (fsm);
 
     return EVHTP_RES_OK;
@@ -2618,31 +2598,6 @@ parse_range_val (evhtp_headers_t *hdr, gint64 *rstart,
     return TRUE;
 }
 
-static int
-get_progress_info (evhtp_request_t *req,
-                   evhtp_headers_t *hdr,
-                   gint64 *content_len,
-                   char **progress_id)
-{
-    const char *content_len_str;
-    const char *uuid;
-
-    uuid = evhtp_kv_find (req->uri->query, "X-Progress-ID");
-    /* If progress id is not given, we don't need content-length either. */
-    if (!uuid)
-        return 0;
-    *progress_id = g_strdup(uuid);
-
-    content_len_str = evhtp_kv_find (hdr, "Content-Length");
-    if (!content_len_str) {
-        seaf_debug ("[upload] Content-Length not found.\n");
-        return -1;
-    }
-    *content_len = strtoll (content_len_str, NULL, 10);
-
-    return 0;
-}
-
 static evhtp_res
 upload_headers_cb (evhtp_request_t *req, evhtp_headers_t *hdr, void *arg)
 {
@@ -2651,12 +2606,10 @@ upload_headers_cb (evhtp_request_t *req, evhtp_headers_t *hdr, void *arg)
     char *parent_dir = NULL;
     char *boundary = NULL;
     gint64 content_len;
-    char *progress_id = NULL;
     char *err_msg = NULL;
     char *token_type = NULL;
     gboolean ignore_replace = FALSE;
     RecvFSM *fsm = NULL;
-    Progress *progress = NULL;
     int error_code = EVHTP_RES_BADREQ;
     htp_method method = evhtp_request_get_method(req);
 
@@ -2722,21 +2675,6 @@ upload_headers_cb (evhtp_request_t *req, evhtp_headers_t *hdr, void *arg)
         goto err;
     }
 
-    if (get_progress_info (req, hdr, &content_len, &progress_id) < 0) {
-        err_msg = "No progress info";
-        goto err;
-    }
-
-    if (progress_id != NULL) {
-        pthread_mutex_lock (&pg_lock);
-        if (g_hash_table_lookup (upload_progress, progress_id)) {
-            pthread_mutex_unlock (&pg_lock);
-            err_msg = "Duplicate progress id.\n";
-            goto err;
-        }
-        pthread_mutex_unlock (&pg_lock);
-    }
-
     fsm = g_new0 (RecvFSM, 1);
     fsm->boundary = boundary;
     fsm->repo_id = repo_id;
@@ -2754,17 +2692,6 @@ upload_headers_cb (evhtp_request_t *req, evhtp_headers_t *hdr, void *arg)
     /* if (g_strcmp0(need_idx_progress, "true") == 0) */
     /*     fsm->need_idx_progress = TRUE; */
     fsm->need_idx_progress = FALSE;
-
-    if (progress_id != NULL) {
-        progress = g_new0 (Progress, 1);
-        progress->size = content_len;
-        fsm->progress_id = progress_id;
-        fsm->progress = progress;
-
-        pthread_mutex_lock (&pg_lock);
-        g_hash_table_insert (upload_progress, g_strdup(progress_id), progress);
-        pthread_mutex_unlock (&pg_lock);
-    }
 
     seaf_metric_manager_in_flight_request_inc (seaf->metric_mgr);
 
@@ -2792,7 +2719,6 @@ err:
     g_free (user);
     g_free (boundary);
     g_free (token_type);
-    g_free (progress_id);
     g_strfreev (parts);
     return EVHTP_RES_OK;
 }
@@ -2969,51 +2895,6 @@ idx_progress_cb(evhtp_request_t *req, void *arg)
     g_free (progress_info);
 }
 
-static void
-upload_progress_cb(evhtp_request_t *req, void *arg)
-{
-    const char *progress_id;
-    const char *callback;
-    Progress *progress;
-    GString *buf;
-
-    progress_id = evhtp_kv_find (req->uri->query, "X-Progress-ID");
-    if (!progress_id) {
-        seaf_debug ("[get pg] Progress id not found in url.\n");
-        send_error_reply (req, EVHTP_RES_BADREQ, "Progress id not found");
-        return;
-    }
-
-    callback = evhtp_kv_find (req->uri->query, "callback");
-    if (!callback) {
-        seaf_debug ("[get pg] callback not found in url.\n");
-        send_error_reply (req, EVHTP_RES_BADREQ, "Callback not found");
-        return;
-    }
-
-    pthread_mutex_lock (&pg_lock);
-    progress = g_hash_table_lookup (upload_progress, progress_id);
-    pthread_mutex_unlock (&pg_lock);
-
-    if (!progress) {
-        /* seaf_warning ("[get pg] No progress found for %s.\n", progress_id); */
-        send_error_reply (req, EVHTP_RES_BADREQ, "No progress found.\n");
-        return;
-    }
-
-    /* Return JSONP formated data. */
-    buf = g_string_new (NULL);
-    g_string_append_printf (buf,
-                            "%s({\"uploaded\": %"G_GINT64_FORMAT", \"length\": %"G_GINT64_FORMAT"});",
-                            callback, progress->uploaded, progress->size);
-    evbuffer_add (req->buffer_out, buf->str, buf->len);
-
-    seaf_debug ("JSONP: %s\n", buf->str);
-
-    send_success_reply (req);
-    g_string_free (buf, TRUE);
-}
-
 int
 upload_file_init (evhtp_t *htp, const char *http_temp_dir)
 {
@@ -3066,13 +2947,7 @@ upload_file_init (evhtp_t *htp, const char *http_temp_dir)
     // cb = evhtp_set_regex_cb (htp, "^/u/.*", upload_link_cb, NULL);
     //evhtp_set_hook(&cb->hooks, evhtp_hook_on_headers, upload_link_headers_cb, NULL);
 
-    evhtp_set_regex_cb (htp, "^/upload_progress.*", upload_progress_cb, NULL);
-
     evhtp_set_regex_cb (htp, "^/idx_progress.*", idx_progress_cb, NULL);
-
-    upload_progress = g_hash_table_new_full (g_str_hash, g_str_equal,
-                                             g_free, g_free);
-    pthread_mutex_init (&pg_lock, NULL);
 
     return 0;
 }
