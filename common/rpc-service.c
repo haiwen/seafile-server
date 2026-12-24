@@ -4856,6 +4856,7 @@ seafile_search_files_by_path (const char *repo_id, const char *path, const char 
         g_free (sr->path);
         g_free (sr);
     }
+    g_list_free (file_list);
 
     return g_list_reverse (ret);
 }
