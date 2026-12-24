@@ -1068,11 +1068,16 @@ retry:
         goto out;
     }
 
-    char new_magic[65], new_pwd_hash[65], new_random_key[97];
+    char new_magic[65], new_pwd_hash[65] = {0}, new_random_key[97];
 
     if (repo->pwd_hash_algo) {
-        seafile_generate_pwd_hash (repo->enc_version, repo_id, new_passwd, repo->salt,
-                                   repo->pwd_hash_algo, repo->pwd_hash_params, new_pwd_hash);
+        if (seafile_generate_pwd_hash (repo->enc_version, repo_id, new_passwd, repo->salt,
+                                       repo->pwd_hash_algo, repo->pwd_hash_params, new_pwd_hash) < 0) {
+            g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_INTERNAL,
+                         "Failed to generate password hash");
+            ret = -1;
+            goto out;
+        }
     } else {
         seafile_generate_magic (repo->enc_version, repo_id, new_passwd, repo->salt,
                                 new_magic);
@@ -1229,7 +1234,7 @@ retry:
         if (seafile_pwd_hash_verify_repo_passwd (repo->enc_version, repo_id, passwd, repo->salt,
                                                  repo->pwd_hash, repo->pwd_hash_algo, repo->pwd_hash_params) < 0) {
             g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Incorrect password");
-            ret = 1;
+            ret = -1;
             goto out;
         }
     } else {
@@ -1253,8 +1258,13 @@ retry:
 
     char new_pwd_hash[65]= {0};
 
-    seafile_generate_pwd_hash (repo->enc_version, repo_id, passwd, repo->salt,
-                               pwd_hash_algo, pwd_hash_params, new_pwd_hash);
+    if (seafile_generate_pwd_hash (repo->enc_version, repo_id, passwd, repo->salt,
+                                   pwd_hash_algo, pwd_hash_params, new_pwd_hash) < 0) {
+        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS,
+                     "Failed to generate password hash");
+        ret = -1;
+        goto out;
+    }
 
     // To prevent clients that have already synced this repo from overwriting the modified encryption algorithm,
     // delete all sync tokens.
