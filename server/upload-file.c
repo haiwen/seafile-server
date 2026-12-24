@@ -2139,6 +2139,9 @@ recv_form_field (RecvFSM *fsm, gboolean *no_line)
         free (line);
     } else {
         size_t size = evbuffer_get_length (fsm->line);
+        if (size > MAX_CONTENT_LINE)
+            return EVHTP_RES_BADREQ;
+
         if (size >= strlen(fsm->boundary) + 4) {
             struct evbuffer_ptr search_boundary = evbuffer_search (fsm->line,
                                                                    fsm->boundary,
