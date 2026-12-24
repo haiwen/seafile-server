@@ -49,7 +49,7 @@ const (
 	fileopCleaningIntervalSec       = 3600
 	duplicateNamesCount             = 1000
 	// 32 is the padding for encrypted repo
-	maxBlockSize = 64*1024*1024 + 32
+	maxBlockSize = 64 * 1024 * 1024
 )
 
 var (
@@ -430,7 +430,8 @@ func doFile(rsp http.ResponseWriter, r *http.Request, repo *repomgr.Repo, fileID
 	}
 
 	if cryptKey != nil {
-		blockSizeLimit := max(maxBlockSize, option.FixedBlockSize)
+		// 32 is the padding for encrypted repo
+		blockSizeLimit := max(maxBlockSize, option.FixedBlockSize) + 32
 		needCheckBlockSize := file.FileSize > blockSizeLimit
 		for _, blkID := range file.BlkIDs {
 			if needCheckBlockSize {
