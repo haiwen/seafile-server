@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"reflect"
 	"time"
@@ -173,14 +174,16 @@ func getGroupMembers(group int) (map[string]struct{}, error) {
 	defer rows.Close()
 
 	userList := make(map[string]struct{})
-	var userName string
+	var userName sql.NullString
 
 	for rows.Next() {
 		if err := rows.Scan(&userName); err != nil {
 			log.Printf("failed to scan group member: %v", err)
 			return nil, err
 		}
-		userList[userName] = struct{}{}
+		if userName.Valid {
+			userList[userName.String] = struct{}{}
+		}
 	}
 
 	if err := rows.Err(); err != nil {
