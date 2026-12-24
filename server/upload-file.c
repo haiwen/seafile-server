@@ -2293,14 +2293,6 @@ upload_read_cb (evhtp_request_t *req, evbuf_t *buf, void *arg)
     if (fsm->state == RECV_ERROR)
         return EVHTP_RES_OK;
 
-    /* Update upload progress. */
-    if (fsm->progress) {
-        fsm->progress->uploaded += (gint64)evbuffer_get_length(buf);
-
-        seaf_debug ("progress: %lld/%lld\n",
-                    fsm->progress->uploaded, fsm->progress->size);
-    }
-
     evbuffer_add_buffer (fsm->line, buf);
     /* Drain the buffer so that evhtp don't copy it to another buffer
      * after this callback returns.
