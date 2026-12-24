@@ -857,7 +857,9 @@ check_and_write_block (const char *repo_id, int version,
     SeafStat st;
     gint64 max_block_size = (gint64)64 << 20;
 
+#if defined SEAFILE_SERVER && defined FULL_FEATURE
     max_block_size = MAX (max_block_size, seaf->fixed_block_size);
+#endif
     // Allow for encrypted block padding.
     max_block_size += 32;
 
