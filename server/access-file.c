@@ -765,19 +765,17 @@ get_start_block_handle (const char *store_id, int version, Seafile *file,
     }
 
     /* trim the offset in a block */
-    if (start > tolsize) {
-        char *tmp = (char *)malloc(sizeof(*tmp) * (start - tolsize));
-        if (!tmp)
-            goto err;
-
+    guint64 skip = start - tolsize;
+    char buf[BUFFER_SIZE];
+    while (skip > 0) {
+        int len = MIN (skip, sizeof(buf));
         int n = seaf_block_manager_read_block(seaf->block_mgr, handle,
-                                              tmp, start-tolsize);
-        if (n != start-tolsize) {
+                                              buf, len);
+        if (n != len) {
             seaf_warning ("Failed to read block %s:%s.\n", store_id, blkid);
-            free (tmp);
             goto err;
         }
-        free (tmp);
+        skip -= n;
     }
 
     *blk_idx = i;
