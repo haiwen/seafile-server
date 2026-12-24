@@ -966,6 +966,20 @@ gen_merge_description (SeafRepo *repo,
     return desc;
 }
 
+static gboolean
+commit_metadata_matches (const SeafCommit *commit, const SeafCommit *head)
+{
+    return commit->version == head->version &&
+           commit->encrypted == head->encrypted &&
+           commit->enc_version == head->enc_version &&
+           g_strcmp0 (commit->magic, head->magic) == 0 &&
+           g_strcmp0 (commit->random_key, head->random_key) == 0 &&
+           g_strcmp0 (commit->salt, head->salt) == 0 &&
+           g_strcmp0 (commit->pwd_hash, head->pwd_hash) == 0 &&
+           g_strcmp0 (commit->pwd_hash_algo, head->pwd_hash_algo) == 0 &&
+           g_strcmp0 (commit->pwd_hash_params, head->pwd_hash_params) == 0;
+}
+
 static int
 fast_forward_or_merge (const char *repo_id,
                        SeafCommit *base,
@@ -1303,7 +1317,7 @@ put_update_branch_cb (evhtp_request_t *req, void *arg)
     char *repo_id;
     char *username = NULL;
     SeafRepo *repo = NULL;
-    SeafCommit *new_commit = NULL, *base = NULL;
+    SeafCommit *new_commit = NULL, *head = NULL, *base = NULL;
     char *token = NULL;
 
     const char *new_commit_id = evhtp_kv_find (req->uri->query, "head");
@@ -1341,6 +1355,19 @@ put_update_branch_cb (evhtp_request_t *req, void *arg)
                                                  new_commit_id);
     if (!new_commit) {
         evhtp_send_reply (req, EVHTP_RES_SERVERR);
+        goto out;
+    }
+
+    head = seaf_commit_manager_get_commit (seaf->commit_mgr,
+                                           repo->id, repo->version,
+                                           repo->head->commit_id);
+    if (!head) {
+        seaf_warning ("Failed to find head commit of %s.\n", repo_id);
+        evhtp_send_reply (req, EVHTP_RES_SERVERR);
+        goto out;
+    }
+    if (!commit_metadata_matches (new_commit, head)) {
+        evhtp_send_reply (req, EVHTP_RES_BADREQ);
         goto out;
     }
 
@@ -1400,6 +1427,7 @@ out:
     g_free (token);
     seaf_repo_unref (repo);
     seaf_commit_unref (new_commit);
+    seaf_commit_unref (head);
     seaf_commit_unref (base);
     g_free (username);
     g_strfreev (parts);
@@ -1597,6 +1625,8 @@ put_commit_cb (evhtp_request_t *req, void *arg)
     char *commit_id = parts[3];
     char *username = NULL;
     void *data = NULL;
+    SeafRepo *repo = NULL;
+    SeafCommit *commit = NULL, *head = NULL;
 
     int token_status = validate_token (htp_server, req, repo_id, &username, FALSE);
     if (token_status != EVHTP_RES_OK) {
@@ -1625,13 +1655,33 @@ put_commit_cb (evhtp_request_t *req, void *arg)
     }
 
     evbuffer_remove (req->buffer_in, data, con_len);
-    SeafCommit *commit = seaf_commit_from_data (commit_id, (char *)data, con_len);
+    commit = seaf_commit_from_data (commit_id, (char *)data, con_len);
     if (!commit) {
         evhtp_send_reply (req, EVHTP_RES_BADREQ);
         goto out;
     }
 
     if (strcmp (commit->repo_id, repo_id) != 0) {
+        evhtp_send_reply (req, EVHTP_RES_BADREQ);
+        goto out;
+    }
+
+    repo = seaf_repo_manager_get_repo (seaf->repo_mgr, repo_id);
+    if (!repo) {
+        seaf_warning ("Failed to get Repo %s.\n", repo_id);
+        evhtp_send_reply (req, EVHTP_RES_SERVERR);
+        goto out;
+    }
+
+    head = seaf_commit_manager_get_commit (seaf->commit_mgr,
+                                           repo->id, repo->version,
+                                           repo->head->commit_id);
+    if (!head) {
+        seaf_warning ("Failed to find head commit of %s.\n", repo_id);
+        evhtp_send_reply (req, EVHTP_RES_SERVERR);
+        goto out;
+    }
+    if (!commit_metadata_matches (commit, head)) {
         evhtp_send_reply (req, EVHTP_RES_BADREQ);
         goto out;
     }
@@ -1656,9 +1706,11 @@ put_commit_cb (evhtp_request_t *req, void *arg)
             evhtp_send_reply (req, EVHTP_RES_OK);
         g_free (token);
     }
-    seaf_commit_unref (commit);
 
 out:
+    seaf_commit_unref (commit);
+    seaf_commit_unref (head);
+    seaf_repo_unref (repo);
     g_free (username);
     g_free (data);
     g_strfreev (parts);
