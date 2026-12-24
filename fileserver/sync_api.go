@@ -813,6 +813,11 @@ func putSendBlockCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return appErr
 	}
 
+	if !utils.IsObjectIDValid(blockID) {
+		msg := fmt.Sprintf("Block id %s is invalid", blockID)
+		return &appError{nil, msg, http.StatusBadRequest}
+	}
+
 	storeID, err := getRepoStoreID(repoID)
 	if err != nil {
 		err := fmt.Errorf("Failed to get repo store id by repo id %s: %v", repoID, err)
@@ -1071,7 +1076,12 @@ func putUpdateBranchCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return &appError{err, "", http.StatusInternalServerError}
 	}
 
-	if includeInvalidPath(base, newCommit) {
+	invalid, err := includeInvalidPath(base, newCommit)
+	if err != nil {
+		err := fmt.Errorf("failed to check invalid path for repo %s: %w", repoID, err)
+		return &appError{err, "", http.StatusInternalServerError}
+	}
+	if invalid {
 		msg := "Dir or file name is .."
 		return &appError{nil, msg, http.StatusBadRequest}
 	}
@@ -1213,26 +1223,26 @@ func checkDirCB(ctx context.Context, baseDir string, dirs []*fsmgr.SeafDirent, d
 	return nil
 }
 
-func includeInvalidPath(baseCommit, newCommit *commitmgr.Commit) bool {
+func includeInvalidPath(baseCommit, newCommit *commitmgr.Commit) (bool, error) {
 	var results []*diff.DiffEntry
 	if err := diff.DiffCommits(baseCommit, newCommit, &results, false); err != nil {
 		log.Infof("Failed to diff commits: %v", err)
-		return false
+		return true, err
 	}
 
 	for _, entry := range results {
 		if entry.NewName != "" {
 			if shouldIgnore(entry.NewName) {
-				return true
+				return true, nil
 			}
 		} else {
 			if shouldIgnore(entry.Name) {
-				return true
+				return true, nil
 			}
 		}
 	}
 
-	return false
+	return false, nil
 }
 
 func getHeadCommit(rsp http.ResponseWriter, r *http.Request) *appError {

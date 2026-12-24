@@ -7,10 +7,13 @@
 #define DEBUG_FLAG SEAFILE_DEBUG_MERGE
 #include "log.h"
 
+#define MAX_RECURSIVE_DEPTH 256
+
 static int
 merge_trees_recursive (const char *store_id, int version,
                        int n, SeafDir *trees[],
                        const char *basedir,
+                       int depth,
                        MergeOptions *opt);
 
 static const char *
@@ -428,6 +431,7 @@ static int
 merge_directories (const char *store_id, int version,
                    int n, SeafDirent *dents[],
                    const char *basedir,
+                   int depth,
                    GList **dents_out,
                    MergeOptions *opt)
 {
@@ -557,7 +561,7 @@ merge_directories (const char *store_id, int version,
 
     new_basedir = g_strconcat (basedir, dirname, "/", NULL);
 
-    ret = merge_trees_recursive (store_id, version, n, sub_dirs, new_basedir, opt);
+    ret = merge_trees_recursive (store_id, version, n, sub_dirs, new_basedir, depth+1, opt);
 
     g_free (new_basedir);
 
@@ -598,6 +602,7 @@ static int
 merge_trees_recursive (const char *store_id, int version,
                        int n, SeafDir *trees[],
                        const char *basedir,
+                       int depth,
                        MergeOptions *opt)
 {
     GList *ptrs[3];
@@ -609,6 +614,11 @@ merge_trees_recursive (const char *store_id, int version,
     int ret = 0;
     SeafDir *merged_tree;
     GList *merged_dents = NULL;
+
+    if (depth >= MAX_RECURSIVE_DEPTH) {
+        seaf_warning ("Recursive depth limit reached in repo %s.\n", store_id);
+        return -1;
+    }
 
     for (i = 0; i < n; ++i) {
         if (trees[i])
@@ -660,16 +670,20 @@ merge_trees_recursive (const char *store_id, int version,
         if (n_files > 0) {
             ret = merge_entries (store_id, version,
                                  n, dents, basedir, &merged_dents, opt);
-            if (ret < 0)
+            if (ret < 0) {
+                g_list_free_full (merged_dents, (GDestroyNotify)seaf_dirent_free);
                 return ret;
+            }
         }
 
         /* Recurse into sub level. */
         if (n_dirs > 0) {
             ret = merge_directories (store_id, version,
-                                     n, dents, basedir, &merged_dents, opt);
-            if (ret < 0)
+                                     n, dents, basedir, depth, &merged_dents, opt);
+            if (ret < 0) {
+                g_list_free_full (merged_dents, (GDestroyNotify)seaf_dirent_free);
                 return ret;
+            }            
         }
     }
 
@@ -737,7 +751,7 @@ seaf_merge_trees (const char *store_id, int version,
         trees[i] = root;
     }
 
-    ret = merge_trees_recursive (store_id, version, n, trees, "", opt);
+    ret = merge_trees_recursive (store_id, version, n, trees, "", 0, opt);
 
     for (i = 0; i < n; ++i)
         seaf_dir_free (trees[i]);
