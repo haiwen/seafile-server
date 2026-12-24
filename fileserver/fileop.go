@@ -1784,21 +1784,11 @@ func parseUploadHeaders(r *http.Request) (*recvData, *appError) {
 
 	fsm := new(recvData)
 
-	if op != "update" {
-		obj := make(map[string]interface{})
-		if err := json.Unmarshal([]byte(id), &obj); err != nil {
-			err := fmt.Errorf("failed to decode obj data : %v", err)
-			return nil, &appError{err, "", http.StatusInternalServerError}
-		}
+	obj := make(map[string]interface{})
+	json.Unmarshal([]byte(id), &obj)
 
-		parentDir, ok := obj["parent_dir"].(string)
-		if !ok || parentDir == "" {
-			err := fmt.Errorf("no parent_dir in access token")
-			return nil, &appError{err, "", http.StatusInternalServerError}
-		}
-		fsm.parentDir = parentDir
-		fsm.ignoreReplace, _ = obj["ignore_replace"].(bool)
-	}
+	fsm.parentDir, _ = obj["parent_dir"].(string)
+	fsm.ignoreReplace, _ = obj["ignore_replace"].(bool)
 
 	fsm.tokenType = accessInfo.op
 	fsm.repoID = repoID
@@ -3351,6 +3341,11 @@ func doUpdate(rsp http.ResponseWriter, r *http.Request, fsm *recvData, isAjax bo
 		return err
 	}
 
+	if fsm.parentDir != "" && !isParentMatched(fsm.parentDir, parentDir) {
+		msg := "Parent dir doesn't match."
+		return &appError{nil, msg, http.StatusForbidden}
+	}
+
 	if err := checkTmpFileList(fsm); err != nil {
 		return err
 	}
@@ -3657,6 +3652,11 @@ func doUploadBlks(rsp http.ResponseWriter, r *http.Request, fsm *recvData) *appE
 
 	if err := checkParentDir(repoID, parentDir); err != nil {
 		return err
+	}
+
+	if fsm.parentDir != "" && !isParentMatched(fsm.parentDir, parentDir) {
+		msg := "Parent dir doesn't match."
+		return &appError{nil, msg, http.StatusForbidden}
 	}
 
 	blockIDsJSON := r.FormValue("blockids")
