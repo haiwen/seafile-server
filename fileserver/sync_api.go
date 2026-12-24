@@ -38,15 +38,16 @@ const (
 )
 
 const (
-	seafileServerChannelEvent  = "seaf_server.event"
-	seafileServerChannelStats  = "seaf_server.stats"
-	emptySHA1                  = "0000000000000000000000000000000000000000"
-	tokenExpireTime            = 7200
-	permExpireTime             = 7200
-	virtualRepoExpireTime      = 7200
-	syncAPICleaningIntervalSec = 300
-	maxObjectPackSize          = 1 << 20 // 1MB
-	fsIdWorkers                = 10
+	seafileServerChannelEvent   = "seaf_server.event"
+	seafileServerChannelStats   = "seaf_server.stats"
+	emptySHA1                   = "0000000000000000000000000000000000000000"
+	tokenExpireTime             = 7200
+	permExpireTime              = 7200
+	virtualRepoExpireTime       = 7200
+	syncAPICleaningIntervalSec  = 300
+	maxObjectPackSize           = 1 << 20  // 1MB
+	maxHeadCommitsMultiBodySize = 10 << 20 // 10MB
+	fsIdWorkers                 = 10
 )
 
 var (
@@ -622,8 +623,9 @@ func packFSCB(rsp http.ResponseWriter, r *http.Request) *appError {
 }
 
 func headCommitsMultiCB(rsp http.ResponseWriter, r *http.Request) *appError {
+	body := http.MaxBytesReader(rsp, r.Body, maxHeadCommitsMultiBodySize)
 	var repoIDList []string
-	if err := json.NewDecoder(r.Body).Decode(&repoIDList); err != nil {
+	if err := json.NewDecoder(body).Decode(&repoIDList); err != nil {
 		return &appError{err, "", http.StatusBadRequest}
 	}
 	if len(repoIDList) == 0 {
@@ -646,7 +648,7 @@ func headCommitsMultiCB(rsp http.ResponseWriter, r *http.Request) *appError {
 
 	sqlStr := fmt.Sprintf(
 		"SELECT repo_id, commit_id FROM Branch WHERE name='master' AND "+
-			"repo_id IN (%s) LOCK IN SHARE MODE",
+			"repo_id IN (%s)",
 		placeholders.String())
 
 	ctx, cancel := context.WithTimeout(context.Background(), option.DBOpTimeout)
@@ -663,9 +665,11 @@ func headCommitsMultiCB(rsp http.ResponseWriter, r *http.Request) *appError {
 	var repoID string
 	var commitID string
 	for rows.Next() {
-		if err := rows.Scan(&repoID, &commitID); err == nil {
-			commitIDMap[repoID] = commitID
+		if err := rows.Scan(&repoID, &commitID); err != nil {
+			err := fmt.Errorf("Failed to get commit id: %v", err)
+			return &appError{err, "", http.StatusInternalServerError}
 		}
+		commitIDMap[repoID] = commitID
 	}
 
 	if err := rows.Err(); err != nil {
