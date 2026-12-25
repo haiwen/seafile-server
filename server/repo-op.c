@@ -2723,6 +2723,39 @@ is_virtual_repo_and_origin (SeafRepo *repo1, SeafRepo *repo2)
     return FALSE;
 }
 
+/* Copies inside a library are charged their full size like cross-library
+ * copies, so they must respect the quota too (blocks are shared on disk). */
+static int
+check_quota_for_copy (SeafRepo *src_repo, const char *dst_repo_id,
+                      SeafDirent **dents, int n, GError **error)
+{
+    gint64 total = 0;
+    for (int i = 0; i < n; i++) {
+        gint64 size;
+        if (S_ISREG(dents[i]->mode) && src_repo->version > 0)
+            size = dents[i]->size;
+        else if (S_ISREG(dents[i]->mode))
+            size = seaf_fs_manager_get_file_size (seaf->fs_mgr, src_repo->store_id,
+                                                  src_repo->version, dents[i]->id);
+        else
+            size = seaf_fs_manager_get_fs_size (seaf->fs_mgr, src_repo->store_id,
+                                                src_repo->version, dents[i]->id);
+        if (size < 0) {
+            g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL, COPY_ERR_INTERNAL);
+            return -1;
+        }
+        total += size;
+    }
+
+    int rc = seaf_quota_manager_check_quota_with_delta (seaf->quota_mgr, dst_repo_id, total);
+    if (rc != 0) {
+        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL,
+                     rc == -1 ? COPY_ERR_INTERNAL : COPY_ERR_QUOTA_IS_FULL);
+        return -1;
+    }
+    return 0;
+}
+
 static gboolean
 check_file_count_and_size (SeafRepo *repo, SeafDirent *dent, gint64 total_files,
                            gint64 *total_size_all, char **err_str)
@@ -2841,6 +2874,11 @@ seaf_repo_manager_copy_file (SeafRepoManager *mgr,
                                        src_canon_path, src_filename, error);
         if (!src_dent) {
             seaf_warning("[copy file] file %s/%s doesn't exist.\n", src_canon_path, src_filename);
+            ret = -1;
+            goto out;
+        }
+
+        if (check_quota_for_copy (src_repo, dst_repo_id, &src_dent, 1, error) < 0) {
             ret = -1;
             goto out;
         }
@@ -3038,6 +3076,11 @@ seaf_repo_manager_copy_multiple_files (SeafRepoManager *mgr,
             }
             file_sizes[i] = (src_dents[i]->version > 0) ? src_dents[i]->size : -1;
             i++;
+        }
+
+        if (check_quota_for_copy (src_repo, dst_repo_id, src_dents, file_num, error) < 0) {
+            ret = -1;
+            goto out;
         }
 
         dst_dents = g_new0 (SeafDirent *, file_num);
