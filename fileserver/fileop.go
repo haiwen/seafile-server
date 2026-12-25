@@ -1784,21 +1784,19 @@ func parseUploadHeaders(r *http.Request) (*recvData, *appError) {
 
 	fsm := new(recvData)
 
-	if op != "update" {
-		obj := make(map[string]interface{})
-		if err := json.Unmarshal([]byte(id), &obj); err != nil {
-			err := fmt.Errorf("failed to decode obj data : %v", err)
-			return nil, &appError{err, "", http.StatusInternalServerError}
-		}
-
-		parentDir, ok := obj["parent_dir"].(string)
-		if !ok || parentDir == "" {
-			err := fmt.Errorf("no parent_dir in access token")
-			return nil, &appError{err, "", http.StatusInternalServerError}
-		}
-		fsm.parentDir = parentDir
-		fsm.ignoreReplace, _ = obj["ignore_replace"].(bool)
+	// Update tokens may carry no parent_dir; every other token must.
+	isUpdate := op == "update" || op == "update-blks-api"
+	obj := make(map[string]interface{})
+	if err := json.Unmarshal([]byte(id), &obj); err != nil && !isUpdate {
+		err := fmt.Errorf("failed to decode obj data : %v", err)
+		return nil, &appError{err, "", http.StatusInternalServerError}
 	}
+	fsm.parentDir, _ = obj["parent_dir"].(string)
+	if fsm.parentDir == "" && !isUpdate {
+		err := fmt.Errorf("no parent_dir in access token")
+		return nil, &appError{err, "", http.StatusInternalServerError}
+	}
+	fsm.ignoreReplace, _ = obj["ignore_replace"].(bool)
 
 	fsm.tokenType = accessInfo.op
 	fsm.repoID = repoID
@@ -3585,7 +3583,7 @@ func uploadBlksAPICB(rsp http.ResponseWriter, r *http.Request) *appError {
 		return err
 	}
 
-	if err := doUploadBlks(rsp, r, fsm); err != nil {
+	if err := doUploadBlks(rsp, r, fsm, false); err != nil {
 		formatJSONError(rsp, err)
 		return err
 	}
@@ -3593,7 +3591,22 @@ func uploadBlksAPICB(rsp http.ResponseWriter, r *http.Request) *appError {
 	return nil
 }
 
-func doUploadBlks(rsp http.ResponseWriter, r *http.Request, fsm *recvData) *appError {
+func updateBlksAPICB(rsp http.ResponseWriter, r *http.Request) *appError {
+	fsm, err := parseUploadHeaders(r)
+	if err != nil {
+		formatJSONError(rsp, err)
+		return err
+	}
+
+	if err := doUploadBlks(rsp, r, fsm, true); err != nil {
+		formatJSONError(rsp, err)
+		return err
+	}
+
+	return nil
+}
+
+func doUploadBlks(rsp http.ResponseWriter, r *http.Request, fsm *recvData, isUpdate bool) *appError {
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
 		return &appError{nil, "", http.StatusBadRequest}
 	}
@@ -3607,13 +3620,30 @@ func doUploadBlks(rsp http.ResponseWriter, r *http.Request, fsm *recvData) *appE
 		return appErr
 	}
 
-	parentDir := normalizeUTF8Path(r.FormValue("parent_dir"))
-	if parentDir == "" {
-		msg := "No parent_dir given.\n"
-		return &appError{nil, msg, http.StatusBadRequest}
+	var parentDir, fileName string
+	if isUpdate {
+		targetFile := normalizeUTF8Path(r.FormValue("target_file"))
+		if targetFile == "" {
+			msg := "No target_file given.\n"
+			return &appError{nil, msg, http.StatusBadRequest}
+		}
+		targetFile = filepath.Join("/", targetFile)
+		parentDir, fileName = filepath.Dir(targetFile), filepath.Base(targetFile)
+		replaceExisted = true
+	} else {
+		parentDir = normalizeUTF8Path(r.FormValue("parent_dir"))
+		if parentDir == "" {
+			msg := "No parent_dir given.\n"
+			return &appError{nil, msg, http.StatusBadRequest}
+		}
+		fileName = normalizeUTF8Path(r.FormValue("file_name"))
+		if fileName == "" {
+			msg := "No file_name given.\n"
+			return &appError{nil, msg, http.StatusBadRequest}
+		}
 	}
 
-	if !isParentMatched(fsm.parentDir, parentDir) {
+	if fsm.parentDir != "" && !isParentMatched(fsm.parentDir, parentDir) {
 		msg := "Parent dir doesn't match."
 		return &appError{nil, msg, http.StatusForbidden}
 	}
@@ -3625,12 +3655,6 @@ func doUploadBlks(rsp http.ResponseWriter, r *http.Request, fsm *recvData) *appE
 		if err == nil {
 			lastModify = t.Unix()
 		}
-	}
-
-	fileName := normalizeUTF8Path(r.FormValue("file_name"))
-	if fileName == "" {
-		msg := "No file_name given.\n"
-		return &appError{nil, msg, http.StatusBadRequest}
 	}
 
 	fileSizeStr := r.FormValue("file_size")
@@ -3670,7 +3694,10 @@ func doUploadBlks(rsp http.ResponseWriter, r *http.Request, fsm *recvData) *appE
 		return appErr
 	}
 	_, ok = r.Form["ret-json"]
-	if ok {
+	if isUpdate {
+		rsp.Header().Set("Content-Type", "application/json; charset=utf-8")
+		rsp.Write([]byte(fileID))
+	} else if ok {
 		obj := make(map[string]interface{})
 		obj["id"] = fileID
 
@@ -3743,7 +3770,7 @@ func commitFileBlocks(repoID, parentDir, fileName, blockIDsJSON, user string, fi
 		return "", &appError{err, "", http.StatusInternalServerError}
 	}
 
-	fileID, appErr := indexExistedFileBlocks(repoID, repo.Version, blkIDs, fileSize)
+	fileID, appErr := indexExistedFileBlocks(repo.StoreID, repo.Version, blkIDs, fileSize)
 	if appErr != nil {
 		return "", appErr
 	}
@@ -3771,6 +3798,9 @@ func commitFileBlocks(repoID, parentDir, fileName, blockIDsJSON, user string, fi
 			return "", &appError{err, "", http.StatusInternalServerError}
 		}
 	}
+
+	// This also updates the size.
+	go mergeVirtualRepoPool.AddTask(repo.ID)
 
 	return fileID, nil
 }
