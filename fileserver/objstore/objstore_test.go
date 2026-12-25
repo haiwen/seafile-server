@@ -1,19 +1,17 @@
 package objstore
 
 import (
-	"fmt"
 	"os"
 	"path"
 	"testing"
 )
 
 const (
-	testFile        = "output.data"
-	seafileConfPath = "/tmp/conf"
-	seafileDataDir  = "/tmp/conf/seafile-data"
-	repoID          = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
-	objID           = "0401fc662e3bc87a41f299a907c056aaf8322a27"
+	repoID = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
+	objID  = "0401fc662e3bc87a41f299a907c056aaf8322a27"
 )
+
+var testFile, seafileDataDir string
 
 func createFile() error {
 	outputFile, err := os.OpenFile(testFile, os.O_WRONLY|os.O_CREATE, 0666)
@@ -30,35 +28,6 @@ func createFile() error {
 	return nil
 }
 
-func delFile() error {
-	err := os.Remove(testFile)
-	if err != nil {
-		return err
-	}
-
-	err = os.RemoveAll(seafileConfPath)
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func TestMain(m *testing.M) {
-	err := createFile()
-	if err != nil {
-		fmt.Printf("Failed to create test file : %v\n", err)
-		os.Exit(1)
-	}
-	code := m.Run()
-	err = delFile()
-	if err != nil {
-		fmt.Printf("Failed to remove test file : %v\n", err)
-		os.Exit(1)
-	}
-	os.Exit(code)
-}
-
 func testWrite(t *testing.T) {
 	inputFile, err := os.Open(testFile)
 	if err != nil {
@@ -66,7 +35,7 @@ func testWrite(t *testing.T) {
 	}
 	defer inputFile.Close()
 
-	bend := New(seafileConfPath, seafileDataDir, "commit")
+	bend := New(seafileDataDir, seafileDataDir, "commit")
 	bend.Write(repoID, objID, inputFile, true)
 }
 
@@ -77,7 +46,7 @@ func testRead(t *testing.T) {
 	}
 	defer outputFile.Close()
 
-	bend := New(seafileConfPath, seafileDataDir, "commit")
+	bend := New(seafileDataDir, seafileDataDir, "commit")
 	err = bend.Read(repoID, objID, outputFile)
 	if err != nil {
 		t.Errorf("Failed to read backend : %s\n", err)
@@ -85,7 +54,7 @@ func testRead(t *testing.T) {
 }
 
 func testExists(t *testing.T) {
-	bend := New(seafileConfPath, seafileDataDir, "commit")
+	bend := New(seafileDataDir, seafileDataDir, "commit")
 	ret, _ := bend.Exists(repoID, objID)
 	if !ret {
 		t.Errorf("File is not exist\n")
@@ -99,6 +68,11 @@ func testExists(t *testing.T) {
 }
 
 func TestObjStore(t *testing.T) {
+	seafileDataDir = t.TempDir()
+	testFile = path.Join(seafileDataDir, "output.data")
+	if err := createFile(); err != nil {
+		t.Fatal(err)
+	}
 	testWrite(t)
 	testRead(t)
 	testExists(t)

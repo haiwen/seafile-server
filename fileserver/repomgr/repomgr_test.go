@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 	"github.com/haiwen/seafile-server/fileserver/commitmgr"
+	"github.com/haiwen/seafile-server/fileserver/option"
 	"github.com/haiwen/seafile-server/fileserver/searpc"
 )
 
@@ -57,6 +59,8 @@ func delRepo() {
 }
 
 func TestMain(m *testing.M) {
+	// The standalone test skips server option loading. A zero timeout cancels every query.
+	option.DBOpTimeout = time.Minute
 	client = searpc.Init(pipePath, service, 10)
 	repoID = createRepo()
 	dsn := fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?tls=%t", user, password, host, port, dbName, useTLS)

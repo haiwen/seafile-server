@@ -2,33 +2,17 @@ package blockmgr
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"path"
 	"testing"
 )
 
 const (
-	blockID         = "0401fc662e3bc87a41f299a907c056aaf8322a27"
-	repoID          = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
-	seafileConfPath = "/tmp/conf"
-	seafileDataDir  = "/tmp/conf/seafile-data"
-	testFile        = "output.data"
+	blockID = "0401fc662e3bc87a41f299a907c056aaf8322a27"
+	repoID  = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
 )
 
-func delFile() error {
-	err := os.Remove(testFile)
-	if err != nil {
-		return err
-	}
-
-	err = os.RemoveAll(seafileConfPath)
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
+var testFile, seafileDataDir string
 
 func createFile() error {
 	outputFile, err := os.OpenFile(testFile, os.O_WRONLY|os.O_CREATE, 0666)
@@ -43,21 +27,6 @@ func createFile() error {
 	}
 
 	return nil
-}
-
-func TestMain(m *testing.M) {
-	err := createFile()
-	if err != nil {
-		fmt.Printf("Failed to create test file : %v\n", err)
-		os.Exit(1)
-	}
-	code := m.Run()
-	err = delFile()
-	if err != nil {
-		fmt.Printf("Failed to remove test file : %v\n", err)
-		os.Exit(1)
-	}
-	os.Exit(code)
 }
 
 func testBlockRead(t *testing.T) {
@@ -96,7 +65,12 @@ func testBlockExists(t *testing.T) {
 }
 
 func TestBlock(t *testing.T) {
-	Init(seafileConfPath, seafileDataDir)
+	seafileDataDir = t.TempDir()
+	testFile = path.Join(seafileDataDir, "output.data")
+	if err := createFile(); err != nil {
+		t.Fatal(err)
+	}
+	Init(seafileDataDir, seafileDataDir)
 	testBlockWrite(t)
 	testBlockRead(t)
 	testBlockExists(t)
