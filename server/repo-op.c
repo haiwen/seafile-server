@@ -84,8 +84,8 @@ dup_seafdir_entries (const GList *entries)
     return g_list_reverse(newentries);
 }
 
-static gboolean
-filename_exists (GList *entries, const char *filename)
+static SeafDirent *
+find_entry_by_name (GList *entries, const char *filename)
 {
     GList *ptr;
     SeafDirent *dent;
@@ -93,31 +93,60 @@ filename_exists (GList *entries, const char *filename)
     for (ptr = entries; ptr != NULL; ptr = ptr->next) {
         dent = ptr->data;
         if (strcmp (dent->name, filename) == 0)
-            return TRUE;
+            return dent;
     }
 
-    return FALSE;
+    return NULL;
 }
 
+/* Add a number before the extension. Clients skip longer names, so shorten the
+ * name to fit the limit.
+ */
 static char *
-generate_unique_filename (const char *file, GList *entries)
+numbered_filename (const char *file, int i)
 {
-    int i = 1;
-    char *name, *ext, *unique_name;
+    const char *ext = strrchr (file, '.');
+    char number[16];
+    int len, room;
 
-    unique_name = g_strdup(file);
-    split_filename (unique_name, &name, &ext);
-    while (filename_exists (entries, unique_name) && i <= DUPLICATE_NAMES_COUNT) {
-        g_free (unique_name);
-        if (ext)
-            unique_name = g_strdup_printf ("%s (%d).%s", name, i, ext);
-        else
-            unique_name = g_strdup_printf ("%s (%d)", name, i);
-        i++;
+    if (!ext)
+        ext = file + strlen(file);
+    len = ext - file;
+
+    snprintf (number, sizeof(number), " (%d)", i);
+    room = SEAF_DIR_NAME_LEN - 1 - (int)strlen(number) - (int)strlen(ext);
+    if (room < MIN (len, 4)) {
+        /* The extension leaves no space for a UTF-8 character of the name,
+         * so shorten it as well.
+         */
+        ext = "";
+        len = strlen(file);
+        room = SEAF_DIR_NAME_LEN - 1 - (int)strlen(number);
+    }
+    if (len > room) {
+        len = room;
+        while (len > 0 && (file[len] & 0xC0) == 0x80)
+            --len;
     }
 
-    g_free (name);
-    g_free (ext);
+    return g_strdup_printf ("%.*s%s%s", len, file, number, ext);
+}
+
+/* Generated names also avoid the names of @reserved entries. */
+static char *
+generate_unique_filename (const char *file, GList *entries, GList *reserved)
+{
+    int i = 1;
+    char *unique_name;
+
+    unique_name = g_strdup(file);
+    while ((find_entry_by_name (entries, unique_name) ||
+            find_entry_by_name (reserved, unique_name)) &&
+           i <= DUPLICATE_NAMES_COUNT) {
+        g_free (unique_name);
+        unique_name = numbered_filename (file, i);
+        i++;
+    }
 
     if (i <= DUPLICATE_NAMES_COUNT)
         return unique_name;
@@ -157,7 +186,9 @@ post_file_recursive (SeafRepo *repo,
         GList *newentries = NULL;
         char *unique_name;
         SeafDirent *dent_dup;
-        if (replace_existed && filename_exists(olddir->entries, newdent->name)) {
+        SeafDirent *existing = replace_existed ? find_entry_by_name (olddir->entries, newdent->name) : NULL;
+        /* A block upload must keep a directory of the same name, just like a batch upload. */
+        if (existing && (S_ISDIR(newdent->mode) || !S_ISDIR(existing->mode))) {
             GList *p;
             SeafDirent *dent;
 
@@ -179,7 +210,7 @@ post_file_recursive (SeafRepo *repo,
             goto out;
         }
 
-        unique_name = generate_unique_filename (newdent->name, olddir->entries);
+        unique_name = generate_unique_filename (newdent->name, olddir->entries, NULL);
         if (!unique_name)
             goto out;
         dent_dup = seaf_dirent_new (newdent->version,
@@ -763,21 +794,24 @@ add_new_entries (SeafRepo *repo, const char *user, GList **entries,
 {
     GList *ptr;
     SeafDirent *dent;
+    /* Names added by this call. These entries must not be replaced. */
+    GHashTable *added = g_hash_table_new (g_str_hash, g_str_equal);
+    int ret = 0;
 
     for (ptr = dents; ptr; ptr = ptr->next) {
         dent = ptr->data;
 
         char *unique_name;
         SeafDirent *newdent;
-        gboolean replace = FALSE;
 
-        if (replace_existed) {
+        if (replace_existed && !g_hash_table_contains (added, dent->name)) {
             GList *p;
             SeafDirent *tmp_dent;
             for (p = *entries; p; p = p->next) {
                 tmp_dent = p->data;
-                if (strcmp(tmp_dent->name, dent->name) == 0) {
-                    replace = TRUE;
+                /* Never replace a directory with a file: that drops the subtree. */
+                if (strcmp(tmp_dent->name, dent->name) == 0 &&
+                    (S_ISDIR(dent->mode) || !S_ISDIR(tmp_dent->mode))) {
                     *entries = g_list_delete_link (*entries, p);
                     seaf_dirent_free (tmp_dent);
                     break;
@@ -785,10 +819,10 @@ add_new_entries (SeafRepo *repo, const char *user, GList **entries,
             }
         }
 
-        if (replace)
-            unique_name = g_strdup (dent->name);
+        if (find_entry_by_name (*entries, dent->name))
+            unique_name = generate_unique_filename (dent->name, *entries, dents);
         else
-            unique_name = generate_unique_filename (dent->name, *entries);
+            unique_name = g_strdup (dent->name);
 
         if (unique_name != NULL) {
             newdent = seaf_dirent_new (dir_version_from_repo_version(repo->version),
@@ -796,13 +830,16 @@ add_new_entries (SeafRepo *repo, const char *user, GList **entries,
                                        dent->mtime, user, dent->size);
             *entries = g_list_insert_sorted (*entries, newdent, compare_dirents);
             *name_list = g_list_append (*name_list, unique_name);
+            g_hash_table_add (added, unique_name);
             /* No need to free unique_name */
         } else {
-            return -1;
+            ret = -1;
+            break;
         }
     }
 
-    return 0;
+    g_hash_table_destroy (added);
+    return ret;
 }
 
 static char *
@@ -1052,7 +1089,7 @@ check_files_with_same_name (SeafRepo *repo, const char *parent_dir, GList *filen
     for (ptr = filenames; ptr; ptr = ptr->next) {
         char *name = ptr->data;
         char *unique_name = NULL;
-        unique_name = generate_unique_filename (name, dir->entries);
+        unique_name = generate_unique_filename (name, dir->entries, NULL);
         if (!unique_name) {
             ret = TRUE;
             goto out;
