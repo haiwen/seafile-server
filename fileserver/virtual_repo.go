@@ -130,13 +130,19 @@ func mergeRepo(repoID string) error {
 		err := fmt.Errorf("merge repo %.10s failed: failed to get seafdir id by path in origin repo %.10s: %v", repoID, origRepo.StoreID, err)
 		return err
 	}
+	// The path in the origin head. The base commit still has vInfo.Path.
+	origPath := vInfo.Path
 	if origRoot == "" {
-		newPath, _ := handleMissingVirtualRepo(origRepo, origHead, vInfo)
-		if newPath != "" {
-			origRoot, _ = fsmgr.GetSeafdirIDByPath(origRepo.StoreID, origHead.RootID, newPath)
+		origPath, err = handleMissingVirtualRepo(origRepo, origHead, vInfo)
+		if err != nil {
+			return fmt.Errorf("merge repo %.10s failed: %w", repoID, err)
 		}
-		if origRoot == "" {
+		if origPath == "" {
 			return nil
+		}
+		origRoot, err = fsmgr.GetSeafdirIDByPath(origRepo.StoreID, origHead.RootID, origPath)
+		if err != nil || origRoot == "" {
+			return fmt.Errorf("merge repo %.10s failed: cannot find path %s in origin repo %.10s: %v", repoID, origPath, origRepo.StoreID, err)
 		}
 	}
 
@@ -160,16 +166,16 @@ func mergeRepo(repoID string) error {
 			err := fmt.Errorf("failed to update root of virtual repo %.10s", repoID)
 			return err
 		}
-		repomgr.SetVirtualRepoBaseCommitPath(repo.ID, origRepo.HeadCommitID, vInfo.Path)
+		if err := repomgr.SetVirtualRepoBaseCommitPath(repo.ID, origRepo.HeadCommitID, origPath); err != nil {
+			return fmt.Errorf("failed to update base commit of virtual repo %.10s: %w", repoID, err)
+		}
 	} else if baseRoot == origRoot {
-		newBaseCommit, err := updateDir(vInfo.OriginRepoID, vInfo.Path, root, head.CreatorName, origHead.CommitID)
+		newBaseCommit, err := updateDir(vInfo.OriginRepoID, origPath, root, head.CreatorName, origHead.CommitID)
 		if err != nil {
-			err := fmt.Errorf("merge repo %.8s failed: failed to update origin repo%.10s path %s", repoID, vInfo.OriginRepoID, vInfo.Path)
+			err := fmt.Errorf("merge repo %.8s failed: failed to update origin repo%.10s path %s", repoID, vInfo.OriginRepoID, origPath)
 			return err
 		}
-		repomgr.SetVirtualRepoBaseCommitPath(repo.ID, newBaseCommit, vInfo.Path)
-		cleanupVirtualRepos(vInfo.OriginRepoID)
-		mergeVirtualRepo(vInfo.OriginRepoID, repoID)
+		return finishOriginUpdate(vInfo.OriginRepoID, repoID, newBaseCommit, origPath)
 	} else {
 		roots := []string{baseRoot, origRoot, root}
 		opt := new(mergeOptions)
@@ -188,17 +194,27 @@ func mergeRepo(repoID string) error {
 			return err
 		}
 
-		newBaseCommit, err := updateDir(vInfo.OriginRepoID, vInfo.Path, opt.mergedRoot, head.CreatorName, origHead.CommitID)
+		newBaseCommit, err := updateDir(vInfo.OriginRepoID, origPath, opt.mergedRoot, head.CreatorName, origHead.CommitID)
 		if err != nil {
-			err := fmt.Errorf("merge repo %.10s failed: failed to update origin repo %.10s path %s", repoID, vInfo.OriginRepoID, vInfo.Path)
+			err := fmt.Errorf("merge repo %.10s failed: failed to update origin repo %.10s path %s", repoID, vInfo.OriginRepoID, origPath)
 			return err
 		}
-		repomgr.SetVirtualRepoBaseCommitPath(repo.ID, newBaseCommit, vInfo.Path)
-		cleanupVirtualRepos(vInfo.OriginRepoID)
-		mergeVirtualRepo(vInfo.OriginRepoID, repoID)
+		return finishOriginUpdate(vInfo.OriginRepoID, repoID, newBaseCommit, origPath)
 	}
 
 	return nil
+}
+
+// finishOriginUpdate records the new base of a virtual repo that was merged into its origin,
+// and merges the other virtual repos even if that fails.
+func finishOriginUpdate(originRepoID, repoID, baseCommitID, path string) error {
+	err := repomgr.SetVirtualRepoBaseCommitPath(repoID, baseCommitID, path)
+	if err != nil {
+		err = fmt.Errorf("failed to update base commit of virtual repo %.10s: %w", repoID, err)
+	}
+	err = errors.Join(err, cleanupVirtualRepos(originRepoID))
+	mergeVirtualRepo(originRepoID, repoID)
+	return err
 }
 
 func cleanupVirtualRepos(repoID string) error {
@@ -219,16 +235,18 @@ func cleanupVirtualRepos(repoID string) error {
 		err := fmt.Errorf("failed to get virtual repo ids by origin repo %.10s", repoID)
 		return err
 	}
+	var errs []error
 	for _, vInfo := range vRepos {
 		_, err := fsmgr.GetSeafdirByPath(repo.StoreID, head.RootID, vInfo.Path)
+		if err == fsmgr.ErrPathNoExist {
+			_, err = handleMissingVirtualRepo(repo, head, vInfo)
+		}
 		if err != nil {
-			if err == fsmgr.ErrPathNoExist {
-				handleMissingVirtualRepo(repo, head, vInfo)
-			}
+			errs = append(errs, fmt.Errorf("failed to clean up virtual repo %.10s: %w", vInfo.RepoID, err))
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 func handleMissingVirtualRepo(repo *repomgr.Repo, head *commitmgr.Commit, vInfo *repomgr.VRepoInfo) (string, error) {
@@ -249,6 +267,7 @@ func handleMissingVirtualRepo(repo *repomgr.Repo, head *commitmgr.Commit, vInfo 
 	var isRenamed bool
 	var subPath string
 	var returnPath string
+	var dirID string
 	for {
 		var newPath string
 		oldDirID, err := fsmgr.GetSeafdirIDByPath(repo.StoreID, parent.RootID, parPath)
@@ -260,16 +279,21 @@ func handleMissingVirtualRepo(repo *repomgr.Repo, head *commitmgr.Commit, vInfo 
 			err := fmt.Errorf("failed to find %s under commit %s in repo %s", parPath, parent.CommitID, repo.StoreID)
 			return "", err
 		}
+		if subPath == "" {
+			dirID = oldDirID
+		}
 
 		for _, de := range results {
 			if de.Status == diff.DiffStatusDirRenamed {
-				if de.Sha1 == oldDirID {
-					if subPath != "" {
-						newPath = filepath.Join("/", de.NewName, subPath)
-					} else {
-						newPath = filepath.Join("/", de.NewName)
+				if de.Sha1 == oldDirID && filepath.Join("/", de.Name) == parPath {
+					newPath = filepath.Join("/", de.NewName, subPath)
+					newDirID, err := fsmgr.GetSeafdirIDByPath(repo.StoreID, head.RootID, newPath)
+					if err != nil || newDirID != dirID {
+						return "", fmt.Errorf("renamed path %s of virtual repo %s has dir %q, expected %q: %v", newPath, vInfo.RepoID, newDirID, dirID, err)
 					}
-					repomgr.SetVirtualRepoBaseCommitPath(vInfo.RepoID, head.CommitID, newPath)
+					if err := repomgr.SetVirtualRepoBaseCommitPath(vInfo.RepoID, head.CommitID, newPath); err != nil {
+						return "", fmt.Errorf("failed to update path of virtual repo %s: %w", vInfo.RepoID, err)
+					}
 					returnPath = newPath
 					if subPath == "" {
 						newName := filepath.Base(newPath)
@@ -292,12 +316,14 @@ func handleMissingVirtualRepo(repo *repomgr.Repo, head *commitmgr.Commit, vInfo 
 		if slash <= 0 {
 			break
 		}
-		subPath = filepath.Base(parPath)
+		subPath = filepath.Join(filepath.Base(parPath), subPath)
 		parPath = filepath.Dir(parPath)
 	}
 
 	if !isRenamed {
-		repomgr.DelVirtualRepo(vInfo.RepoID, option.CloudMode)
+		if err := repomgr.DelVirtualRepo(vInfo.RepoID, option.CloudMode); err != nil {
+			return "", fmt.Errorf("failed to delete virtual repo %s: %w", vInfo.RepoID, err)
+		}
 	}
 
 	return returnPath, nil

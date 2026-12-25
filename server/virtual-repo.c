@@ -698,7 +698,8 @@ handle_missing_virtual_repo (SeafRepoManager *mgr,
             de = ptr->data;
             if (de->status == DIFF_STATUS_DIR_RENAMED) {
                 rawdata_to_hex (de->sha1, de_id, 20);
-                if (strcmp (de_id, old_dir_id) == 0) {
+                if (strcmp (de_id, old_dir_id) == 0 &&
+                    strcmp (de->name, par_path + 1) == 0) {
                     if (sub_path != NULL)
                         new_path = g_strconcat ("/", de->new_name, "/", sub_path, NULL);
                     else
@@ -824,6 +825,7 @@ static void *merge_virtual_repo (void *vtask)
     SeafVirtRepo *vinfo;
     SeafRepo *repo = NULL, *orig_repo = NULL;
     SeafCommit *head = NULL, *orig_head = NULL, *base = NULL;
+    char *new_path = NULL;
     char *root = NULL, *orig_root = NULL, *base_root = NULL;
     char new_base_commit[41] = {0};
     int ret = 0;
@@ -885,7 +887,6 @@ static void *merge_virtual_repo (void *vtask)
         seaf_debug("Path %s not found in origin repo %.8s, delete or rename virtual repo %.8s\n",
                     vinfo->path, vinfo->origin_repo_id, repo_id);
 
-        char *new_path = NULL;
         handle_missing_virtual_repo (mgr, orig_repo, orig_head, vinfo, &new_path);
         if (new_path != NULL) {
             orig_root = seaf_fs_manager_get_seafdir_id_by_path (seaf->fs_mgr,
@@ -894,7 +895,6 @@ static void *merge_virtual_repo (void *vtask)
                                                         orig_head->root_id,
                                                         new_path,
                                                         NULL);
-            g_free (new_path);
         }
         if (!orig_root)
             goto out;
@@ -926,6 +926,8 @@ static void *merge_virtual_repo (void *vtask)
         goto out;
     }
 
+    /* Only the base commit uses the old path after an ancestor rename. */
+    const char *orig_path = new_path ? new_path : vinfo->path;
     if (strcmp (root, orig_root) == 0) {
         /* Nothing to merge. */
         seaf_debug ("Nothing to merge.\n");
@@ -947,13 +949,13 @@ static void *merge_virtual_repo (void *vtask)
         }
 
         set_virtual_repo_base_commit_path (repo->id, orig_repo->head->commit_id,
-                                           vinfo->path);
+                                           orig_path);
     } else if (strcmp (base_root, orig_root) == 0) {
         /* Origin not changed, virutal repo changed. */
         seaf_debug ("Origin not changed, virutal repo changed.\n");
         ret = seaf_repo_manager_update_dir (mgr,
                                             vinfo->origin_repo_id,
-                                            vinfo->path,
+                                            orig_path,
                                             root,
                                             head->creator_name,
                                             orig_head->commit_id,
@@ -961,11 +963,11 @@ static void *merge_virtual_repo (void *vtask)
                                             NULL);
         if (ret < 0) {
             seaf_warning ("Failed to update origin repo %.10s path %s.\n",
-                          vinfo->origin_repo_id, vinfo->path);
+                          vinfo->origin_repo_id, orig_path);
             goto out;
         }
 
-        set_virtual_repo_base_commit_path (repo->id, new_base_commit, vinfo->path);
+        set_virtual_repo_base_commit_path (repo->id, new_base_commit, orig_path);
 
         /* Since origin repo is updated, we have to merge it with other
          * virtual repos if necessary. But we don't need to merge with
@@ -1019,7 +1021,7 @@ static void *merge_virtual_repo (void *vtask)
         /* Update origin repo path. */
         ret = seaf_repo_manager_update_dir (mgr,
                                             vinfo->origin_repo_id,
-                                            vinfo->path,
+                                            orig_path,
                                             opt.merged_tree_root,
                                             head->creator_name,
                                             orig_head->commit_id,
@@ -1027,11 +1029,11 @@ static void *merge_virtual_repo (void *vtask)
                                             NULL);
         if (ret < 0) {
             seaf_warning ("Failed to update origin repo %.10s path %s.\n",
-                          vinfo->origin_repo_id, vinfo->path);
+                          vinfo->origin_repo_id, orig_path);
             goto out;
         }
 
-        set_virtual_repo_base_commit_path (repo->id, new_base_commit, vinfo->path);
+        set_virtual_repo_base_commit_path (repo->id, new_base_commit, orig_path);
 
         seaf_repo_manager_cleanup_virtual_repos (mgr, vinfo->origin_repo_id);
         seaf_repo_manager_merge_virtual_repo (mgr,
@@ -1040,6 +1042,7 @@ static void *merge_virtual_repo (void *vtask)
     }
 
 out:
+    g_free (new_path);
     if (error)
         g_clear_error (&error);
     seaf_repo_unref (repo);
