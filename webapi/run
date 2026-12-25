@@ -1,0 +1,22 @@
+#!/usr/bin/python3
+import os
+import pwd
+
+user = pwd.getpwnam("webapi")
+directory = "/run/seafile-webapi"
+os.makedirs(directory, mode=0o750, exist_ok=True)
+# The CE non-root entrypoint creates seafile with gid 8000.
+group = 8000 if os.getenv("NON_ROOT") == "true" else user.pw_gid
+os.makedirs("/run/seafile-public", mode=0o755, exist_ok=True)
+if os.getenv("NON_ROOT") == "true":
+    os.chown("/run/seafile-public", 8000, 8000)
+os.chown(directory, user.pw_uid, group)
+os.setgroups([user.pw_gid])
+os.setgid(group)
+os.setuid(user.pw_uid)
+os.umask(0o007)
+keys = ("HOST", "PORT", "USER", "PASSWORD", "SEAHUB_DB_NAME", "CCNET_DB_NAME", "SEAFILE_DB_NAME")
+env = {"SEAFILE_MYSQL_DB_" + k: os.getenv("SEAFILE_MYSQL_DB_" + k, "") for k in keys}
+# Login attempt counters live in Seahub's Redis cache.
+env.update({k: os.getenv(k, "") for k in ("CACHE_PROVIDER", "REDIS_HOST", "REDIS_PORT", "REDIS_PASSWORD", "MEMCACHED_HOST", "MEMCACHED_PORT")})
+os.execve("/usr/local/bin/bun", ["bun", "--smol", "/opt/webapi/server.js"], env)
