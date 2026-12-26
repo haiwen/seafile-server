@@ -2123,6 +2123,8 @@ func getCanonPath(p string) string {
 var (
 	ErrConflict   = errors.New("Concurent upload conflict")
 	ErrGCConflict = errors.New("GC Conflict")
+
+	errHeadCommitChanged = errors.New("head commit id has changed")
 )
 
 func genNewCommit(repo *repomgr.Repo, base *commitmgr.Commit, newRoot, user, desc string, handleConncurrentUpdate bool, lastGCID string, checkGC bool) (string, error) {
@@ -2260,7 +2262,10 @@ func genCommitNeedRetry(repo *repomgr.Repo, base *commitmgr.Commit, commit *comm
 		return false, err
 	}
 	if err != nil {
-		return true, nil
+		if errors.Is(err, errHeadCommitChanged) {
+			return true, nil
+		}
+		return false, err
 	}
 
 	if commitID != nil {
@@ -2327,8 +2332,7 @@ func updateBranch(repoID, originRepoID, newCommitID, oldCommitID, secondParentID
 	}
 	if oldCommitID != commitID {
 		trans.Rollback()
-		err := fmt.Errorf("head commit id has changed")
-		return false, err
+		return false, errHeadCommitChanged
 	}
 
 	sqlStr = "UPDATE Branch SET commit_id = ? WHERE name = ? AND repo_id = ?"
