@@ -369,10 +369,10 @@ diff_commits (SeafCommit *commit1, SeafCommit *commit2, GList **results,
     roots[0] = commit1->root_id;
     roots[1] = commit2->root_id;
 
-    diff_trees (2, roots, &opt);
+    int ret = diff_trees (2, roots, &opt);
     diff_resolve_renames (results);
 
-    return 0;
+    return ret;
 }
 
 int

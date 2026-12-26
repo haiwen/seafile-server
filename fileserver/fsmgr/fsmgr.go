@@ -783,8 +783,8 @@ func GetSeafdirByPath(repoID string, rootID string, path string) (*SeafDir, erro
 
 	path = filepath.Join("/", path)
 	parts := strings.FieldsFunc(path, comp)
-	var dirID string
 	for _, name := range parts {
+		dirID := ""
 		entries := dir.Entries
 		for _, v := range entries {
 			if v.Name == name && IsDir(v.Mode) {
@@ -793,7 +793,7 @@ func GetSeafdirByPath(repoID string, rootID string, path string) (*SeafDir, erro
 			}
 		}
 
-		if dirID == `` {
+		if dirID == "" {
 			return nil, ErrPathNoExist
 		}
 
