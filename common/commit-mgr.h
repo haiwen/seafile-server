@@ -77,7 +77,7 @@ seaf_commit_unref (SeafCommit *commit);
 
 /* Set stop to TRUE if you want to stop traversing a branch in the history graph. 
    Note, if currently there are multi branches, this function will be called again. 
-   So, set stop to TRUE not always stop traversing the history graph.
+   So, setting stop to TRUE does not always stop traversing the history graph.
 */
 typedef gboolean (*CommitTraverseFunc) (SeafCommit *commit, void *data, gboolean *stop);
 
@@ -112,7 +112,7 @@ seaf_commit_manager_add_commit (SeafCommitManager *mgr, SeafCommit *commit);
 
 /**
  * Delete a commit from commit manager and permanently remove it from disk.
- * A commit object to be deleted should have ref cournt <= 1.
+ * A commit object to be deleted should have ref count <= 1.
  * Not MT safe.
  */
 void
@@ -159,8 +159,8 @@ seaf_commit_manager_traverse_commit_tree (SeafCommitManager *mgr,
                                           gboolean skip_errors);
 
 /*
- * The same as the above function, but stops traverse down if parent commit
- * doesn't exists, instead of returning error.
+ * The same as the above function, but stops traversing down if parent commit
+ * doesn't exist, instead of returning error.
  */
 gboolean
 seaf_commit_manager_traverse_commit_tree_truncated (SeafCommitManager *mgr,
