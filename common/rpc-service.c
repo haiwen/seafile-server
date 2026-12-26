@@ -3193,12 +3193,22 @@ out:
 GObject *
 seafile_get_copy_task (const char *task_id, GError **error)
 {
+    if (!task_id) {
+        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Missing task ID");
+        return NULL;
+    }
+
     return (GObject *)seaf_copy_manager_get_task (seaf->copy_mgr, task_id);
 }
 
 int
 seafile_cancel_copy_task (const char *task_id, GError **error)
 {
+    if (!task_id) {
+        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Missing task ID");
+        return -1;
+    }
+
     return seaf_copy_manager_cancel_task (seaf->copy_mgr, task_id);
 }
 
