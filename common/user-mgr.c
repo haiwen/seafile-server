@@ -777,18 +777,18 @@ ccnet_user_manager_get_emailusers (CcnetUserManager *manager,
     if (g_strcmp0 (source, "DB") != 0)
         return NULL;
 
-    if (start == -1 && limit == -1) {
-        if (g_strcmp0(status, "active") == 0)
-            status_condition = "WHERE t1.is_active = 1";
-        else if (g_strcmp0(status, "inactive") == 0)
-            status_condition = "WHERE t1.is_active = 0";
+    if (g_strcmp0(status, "active") == 0)
+        status_condition = " AND t1.is_active = 1";
+    else if (g_strcmp0(status, "inactive") == 0)
+        status_condition = " AND t1.is_active = 0";
 
+    if (start == -1 && limit == -1) {
         sql = g_strdup_printf ("SELECT t1.id, t1.email, "
                                "t1.is_staff, t1.is_active, t1.ctime, "
                                "t2.role, t1.passwd FROM EmailUser t1 "
                                "LEFT JOIN UserRole t2 "
-                               "ON t1.email = t2.email %s "
-                               "WHERE t1.email NOT LIKE '%%@seafile_group'",
+                               "ON t1.email = t2.email "
+                               "WHERE t1.email NOT LIKE '%%@seafile_group'%s",
                                status_condition);
 
         rc = seaf_db_statement_foreach_row (db,
@@ -797,17 +797,12 @@ ccnet_user_manager_get_emailusers (CcnetUserManager *manager,
                                              0);
         g_free (sql);
     } else {
-        if (g_strcmp0(status, "active") == 0)
-            status_condition = "WHERE t1.is_active = 1";
-        else if (g_strcmp0(status, "inactive") == 0)
-            status_condition = "WHERE t1.is_active = 0";
-
         sql = g_strdup_printf ("SELECT t1.id, t1.email, "
                                "t1.is_staff, t1.is_active, t1.ctime, "
                                "t2.role, t1.passwd FROM EmailUser t1 "
                                "LEFT JOIN UserRole t2 "
-                               "ON t1.email = t2.email %s "
-                               "WHERE t1.email NOT LIKE '%%@seafile_group' "
+                               "ON t1.email = t2.email "
+                               "WHERE t1.email NOT LIKE '%%@seafile_group'%s "
                                "ORDER BY t1.id LIMIT ? OFFSET ?",
                                status_condition);
 

@@ -408,15 +408,23 @@ seaf_repo_manager_get_repo_id_list_by_prefix (SeafRepoManager *mgr,
                                               const char *prefix)
 {
     GList *ret = NULL;
-    char sql[256];
+    char *pattern;
 
-    snprintf (sql, 256, "SELECT repo_id FROM Repo WHERE repo_id LIKE '%s%%'", prefix);
+    if (!prefix)
+        return NULL;
 
-    if (seaf_db_foreach_selected_row (mgr->seaf->db, sql,
-                                      collect_repo_id, &ret) < 0) {
+    pattern = g_strdup_printf ("%s%%", prefix);
+
+    if (seaf_db_statement_foreach_row (mgr->seaf->db,
+                                       "SELECT repo_id FROM Repo WHERE repo_id LIKE ?",
+                                       collect_repo_id, &ret,
+                                       1, "string", pattern) < 0) {
+        g_free (pattern);
+        string_list_free (ret);
         return NULL;
     }
 
+    g_free (pattern);
     return ret;
 }
 
@@ -515,7 +523,6 @@ seaf_repo_manager_get_repo_history_limit (SeafRepoManager *mgr,
 {
     SeafVirtRepo *vinfo;
     const char *r_repo_id = repo_id;
-    char sql[256];
     int per_repo_days = -1;
     int ret;
 
@@ -523,19 +530,17 @@ seaf_repo_manager_get_repo_history_limit (SeafRepoManager *mgr,
     if (vinfo)
         r_repo_id = vinfo->origin_repo_id;
 
-    snprintf (sql, sizeof(sql),
-              "SELECT days FROM RepoHistoryLimit WHERE repo_id='%s'",
-              r_repo_id);
-    seaf_virtual_repo_info_free (vinfo);
-
     /* We don't use seaf_db_get_int() because we need to differ DB error
      * from not exist.
      * We can't just return global config value if DB error occured,
      * since the global value may be smaller than per repo one.
      * This can lead to data lose in GC.
      */
-    ret = seaf_db_foreach_selected_row (mgr->seaf->db, sql,
-                                        get_limit, &per_repo_days);
+    ret = seaf_db_statement_foreach_row (mgr->seaf->db,
+                                         "SELECT days FROM RepoHistoryLimit WHERE repo_id=?",
+                                         get_limit, &per_repo_days,
+                                         1, "string", r_repo_id);
+    seaf_virtual_repo_info_free (vinfo);
     if (ret == 0) {
         /* If per repo value is not set, return the global one. */
         per_repo_days = seaf_cfg_manager_get_config_int (mgr->seaf->cfg_mgr,
@@ -589,13 +594,10 @@ gint64
 seaf_repo_manager_get_repo_valid_since (SeafRepoManager *mgr,
                                         const char *repo_id)
 {
-    char sql[256];
-
-    snprintf (sql, sizeof(sql),
-              "SELECT timestamp FROM RepoValidSince WHERE repo_id='%s'",
-              repo_id);
     /* Also return -1 if DB error. */
-    return seaf_db_get_int64 (mgr->seaf->db, sql);
+    return seaf_db_statement_get_int64 (mgr->seaf->db,
+                                        "SELECT timestamp FROM RepoValidSince WHERE repo_id=?",
+                                        1, "string", repo_id);
 }
 
 gint64
@@ -641,13 +643,13 @@ SeafVirtRepo *
 seaf_repo_manager_get_virtual_repo_info (SeafRepoManager *mgr,
                                          const char *repo_id)
 {
-    char sql[256];
     SeafVirtRepo *vinfo = NULL;
 
-    snprintf (sql, 256,
-              "SELECT origin_repo, path, base_commit FROM VirtualRepo "
-              "WHERE repo_id = '%s'", repo_id);
-    seaf_db_foreach_selected_row (seaf->db, sql, load_virtual_info, &vinfo);
+    seaf_db_statement_foreach_row (seaf->db,
+                                   "SELECT origin_repo, path, base_commit FROM VirtualRepo "
+                                   "WHERE repo_id = ?",
+                                   load_virtual_info, &vinfo,
+                                   1, "string", repo_id);
 
     return vinfo;
 }
@@ -678,13 +680,12 @@ seaf_repo_manager_get_virtual_repo_ids_by_origin (SeafRepoManager *mgr,
                                                   const char *origin_repo)
 {
     GList *ret = NULL;
-    char sql[256];
 
-    snprintf (sql, 256,
-              "SELECT repo_id FROM VirtualRepo WHERE origin_repo='%s'",
-              origin_repo);
-    if (seaf_db_foreach_selected_row (mgr->seaf->db, sql, 
-                                      collect_virtual_repo_ids, &ret) < 0) {
+    if (seaf_db_statement_foreach_row (mgr->seaf->db,
+                                       "SELECT repo_id FROM VirtualRepo WHERE origin_repo=?",
+                                       collect_virtual_repo_ids, &ret,
+                                       1, "string", origin_repo) < 0) {
+        string_list_free (ret);
         return NULL;
     }
 
@@ -718,9 +719,7 @@ seaf_repo_manager_list_garbage_repos (SeafRepoManager *mgr)
 void
 seaf_repo_manager_remove_garbage_repo (SeafRepoManager *mgr, const char *repo_id)
 {
-    char sql[256];
-
-    snprintf (sql, sizeof(sql), "DELETE FROM GarbageRepos WHERE repo_id='%s'",
-              repo_id);
-    seaf_db_query (seaf->db, sql);
+    seaf_db_statement_query (seaf->db,
+                             "DELETE FROM GarbageRepos WHERE repo_id=?",
+                             1, "string", repo_id);
 }
