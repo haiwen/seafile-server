@@ -72,7 +72,7 @@ send_encrypted_data_frame_begin (evutil_socket_t data_fd,
                                  int frame_len)
 {
     /* Compute data size after encryption.
-     * Block size is 16 bytes and AES always add one padding block.
+     * Block size is 16 bytes and AES always adds one padding block.
      */
     int enc_frame_len;
 

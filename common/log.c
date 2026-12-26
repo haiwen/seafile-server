@@ -14,7 +14,7 @@
 #include "log.h"
 #include "utils.h"
 
-/* message with greater log levels will be ignored */
+/* messages with greater log levels will be ignored */
 static int ccnet_log_level;
 static int seafile_log_level;
 static char *logfile;
@@ -165,7 +165,7 @@ seafile_log_init (const char *_logfile, const char *ccnet_debug_level_str,
     g_log_set_handler ("Ccnet", G_LOG_LEVEL_MASK | G_LOG_FLAG_FATAL
                        | G_LOG_FLAG_RECURSION, ccnet_log, NULL);
 
-    /* record all log message */
+    /* record all log messages */
     ccnet_log_level = get_debug_level(ccnet_debug_level_str, G_LOG_LEVEL_INFO);
     seafile_log_level = get_debug_level(seafile_debug_level_str, G_LOG_LEVEL_DEBUG);
 
