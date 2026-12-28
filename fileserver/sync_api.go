@@ -1064,6 +1064,9 @@ func putUpdateBranchCB(rsp http.ResponseWriter, r *http.Request) *appError {
 		err := fmt.Errorf("Failed to get commit %s for repo %s", newCommitID, repoID)
 		return &appError{err, "", http.StatusInternalServerError}
 	}
+	if !newCommit.ParentID.Valid || newCommit.ParentID.String == "" {
+		return &appError{nil, "Invalid parent id", http.StatusBadRequest}
+	}
 
 	base, err := commitmgr.Load(repoID, newCommit.ParentID.String)
 	if err != nil {
