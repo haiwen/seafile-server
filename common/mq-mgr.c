@@ -1,3 +1,5 @@
+#include <pthread.h>
+
 #include "common.h"
 #include "log.h"
 #include "utils.h"
@@ -6,6 +8,7 @@
 typedef struct SeafMqManagerPriv {
     // chan <-> async_queue
     GHashTable *chans;
+    pthread_mutex_t chans_lock;
 } SeafMqManagerPriv;
 
 SeafMqManager *
@@ -16,6 +19,7 @@ seaf_mq_manager_new ()
     mgr->priv->chans = g_hash_table_new_full (g_str_hash, g_str_equal,
                                               (GDestroyNotify)g_free,
                                               (GDestroyNotify)g_async_queue_unref);
+    pthread_mutex_init (&mgr->priv->chans_lock, NULL);
 
     return mgr;
 }
@@ -41,10 +45,12 @@ seaf_mq_manager_publish_event (SeafMqManager *mgr, const char *channel, const ch
         return -1;
     }
 
+    pthread_mutex_lock (&mgr->priv->chans_lock);
     GAsyncQueue *async_queue = g_hash_table_lookup (mgr->priv->chans, channel);
     if (!async_queue) {
         async_queue = seaf_mq_manager_channel_new(mgr, channel);
     }
+    pthread_mutex_unlock (&mgr->priv->chans_lock);
 
     if (!async_queue) {
         seaf_warning("%s channel creation failed.\n", channel);
@@ -62,7 +68,9 @@ seaf_mq_manager_publish_event (SeafMqManager *mgr, const char *channel, const ch
 json_t *
 seaf_mq_manager_pop_event (SeafMqManager *mgr, const char *channel)
 {
+    pthread_mutex_lock (&mgr->priv->chans_lock);
     GAsyncQueue *async_queue = g_hash_table_lookup (mgr->priv->chans, channel);
+    pthread_mutex_unlock (&mgr->priv->chans_lock);
     if (!async_queue)
         return NULL;
 

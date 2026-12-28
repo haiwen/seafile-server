@@ -843,7 +843,7 @@ gc_v1_repo (SeafRepo *repo, int dry_run, int online, int verbose, int rm_fs)
     guint64 reachable_blocks = 0;
     gint64 removed_fs = 0;
     gint64 ret;
-    GCData *data;
+    GCData *data = NULL;
     SeafDBTrans *trans = NULL;
 
     if (seaf_repo_manager_get_repo_truncate_time (repo->manager,

@@ -857,6 +857,9 @@ load_commit (SeafCommitManager *mgr,
                                  commit_id, (void **)&data, &len) < 0)
         return NULL;
 
+    if (len <= 0)
+        goto out;
+
     object = json_loadb (data, len, 0, &jerror);
     if (!object) {
         /* Perhaps the commit object contains invalid UTF-8 character. */

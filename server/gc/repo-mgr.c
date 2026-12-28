@@ -303,9 +303,6 @@ seaf_repo_manager_get_repo_ex (SeafRepoManager *manager, const gchar *id)
 gboolean
 seaf_repo_manager_repo_exists (SeafRepoManager *manager, const gchar *id)
 {
-    SeafRepo repo;
-    memcpy (repo.id, id, 37);
-
     return repo_exists_in_db (manager->seaf->db, id);
 }
 
@@ -610,7 +607,7 @@ seaf_repo_manager_get_repo_truncate_time (SeafRepoManager *mgr,
 
     gint64 now = (gint64)time(NULL);
     if (days > 0)
-        return MAX (now - days * 24 * 3600, timestamp);
+        return MAX (now - (gint64)days * 24 * 3600, timestamp);
     else if (days < 0)
         return timestamp;
     else

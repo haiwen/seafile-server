@@ -299,7 +299,7 @@ scan_trash (void *data)
                                                        "library_trash",
                                                        "expire_days");
     if (expire_days > 0) {
-        trash_expire_interval = expire_days * 24 * 3600;
+        trash_expire_interval = (gint64)expire_days * 24 * 3600;
     }
 
     gint64 expire_time = time(NULL) - trash_expire_interval;
@@ -343,7 +343,7 @@ init_scan_trash_timer (SeafRepoManagerPriv *priv, GKeyFile *config)
     }
 
     priv->scan_trash_timer = ccnet_timer_new (scan_trash, NULL,
-                                              scan_days * 24 * 3600 * 1000);
+                                              (gint64)scan_days * 24 * 3600 * 1000);
 }
 
 SeafRepoManager*
@@ -2111,7 +2111,7 @@ seaf_repo_manager_get_repo_truncate_time (SeafRepoManager *mgr,
 
     gint64 now = (gint64)time(NULL);
     if (days > 0)
-        return MAX (now - days * 24 * 3600, timestamp);
+        return MAX (now - (gint64)days * 24 * 3600, timestamp);
     else if (days < 0)
         return timestamp;
     else

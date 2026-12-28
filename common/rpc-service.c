@@ -1312,6 +1312,11 @@ seafile_is_repo_owner (const char *email,
                        const char *repo_id,
                        GError **error)
 {
+    if (is_empty_string (email)) {
+        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Invalid email");
+        return 0;
+    }
+
     if (!is_uuid_valid (repo_id)) {
         g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Invalid repo id");
         return 0;
@@ -3838,6 +3843,11 @@ seafile_check_repo_blocks_missing (const char *repo_id,
     char *json_data, *ret;
     SeafRepo *repo = NULL;
 
+    if (!is_uuid_valid (repo_id) || is_empty_string (blockids_json)) {
+        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Bad arguments");
+        return NULL;
+    }
+
     array = json_loadb (blockids_json, strlen(blockids_json), 0, &err);
     if (!array) {
         g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS,
@@ -4089,7 +4099,7 @@ seafile_list_dir_with_perm (const char *repo_id,
         return NULL;
     }
 
-    if (!user) {
+    if (is_empty_string (user)) {
         g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Invalid user");
         return NULL;
     }
@@ -4321,6 +4331,11 @@ seafile_get_virtual_repo (const char *origin_repo,
     char *repo_id;
     GObject *repo_obj;
 
+    if (!is_uuid_valid (origin_repo) || !path) {
+        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_BAD_ARGS, "Invalid repo id or path");
+        return NULL;
+    }
+
     char *rpath = format_dir_path (path);
 
     repo_id = seaf_repo_manager_get_virtual_repo_id (seaf->repo_mgr,
@@ -4425,7 +4440,7 @@ seafile_clean_up_repo_history (const char *repo_id, int keep_days, GError **erro
     gint64 truncate_time, now;
     if (keep_days > 0) {
         now = (gint64)time(NULL);
-        truncate_time = now - keep_days * 24 * 3600;
+        truncate_time = now - (gint64)keep_days * 24 * 3600;
     } else
         truncate_time = 0;
 

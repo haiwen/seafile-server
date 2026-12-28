@@ -152,12 +152,13 @@ verify_virtual_repos (VerifyData *data)
                                                                  traverse_commit,
                                                                  data,
                                                                  FALSE);
-        seaf_virtual_repo_info_free (vinfo);
         if (!res) {
             seaf_warning ("Failed to traverse base commit %s for virtual repo %s.\n", vinfo->base_commit, repo_id);
+            seaf_virtual_repo_info_free (vinfo);
             ret = -1;
             goto out;
         }
+        seaf_virtual_repo_info_free (vinfo);
     }
     data->traverse_base_commit = FALSE;
 
