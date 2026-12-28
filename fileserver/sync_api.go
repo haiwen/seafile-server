@@ -245,7 +245,7 @@ func permissionCheckCB(rsp http.ResponseWriter, r *http.Request) *appError {
 				return &appError{err, "", http.StatusInternalServerError}
 			}
 		} else {
-			if err := repomgr.UpdateTokenPeerInfo(token, clientID, clientVer, int64(time.Now().Unix())); err != nil {
+			if err := repomgr.UpdateTokenPeerInfo(token, ip, clientVer, int64(time.Now().Unix())); err != nil {
 				err := fmt.Errorf("Failed to update token peer info: %v", err)
 				return &appError{err, "", http.StatusInternalServerError}
 			}
@@ -1352,7 +1352,7 @@ func validateToken(r *http.Request, repoID string, skipCache bool) (string, *app
 	}
 	if email == "" {
 		tokenCache.Delete(token)
-		msg := fmt.Sprintf("Failed to get email by token %s", token)
+		msg := "Failed to get email by token"
 		return email, &appError{nil, msg, http.StatusForbidden}
 	}
 
