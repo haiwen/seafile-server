@@ -1049,7 +1049,7 @@ func putUpdateBranchCB(rsp http.ResponseWriter, r *http.Request) *appError {
 	}
 
 	appErr = checkPermission(repoID, user, "upload", false)
-	if appErr != nil && appErr.Code == http.StatusForbidden {
+	if appErr != nil {
 		return appErr
 	}
 

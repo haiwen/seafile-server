@@ -575,6 +575,10 @@ convert_group_list_to_str (GList *groups)
     int group_id;
     GString *group_ids = g_string_new ("");
 
+    if (!groups) {
+        return group_ids;
+    }
+
     for (; iter; iter = iter->next) {
         group = iter->data;
         g_object_get (group, "id", &group_id, NULL);
