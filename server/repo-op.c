@@ -1603,8 +1603,12 @@ seaf_repo_manager_commit_file_blocks (SeafRepoManager *mgr,
     *new_id = g_strdup(hex);
     snprintf(buf, SEAF_PATH_MAX, "Added \"%s\"", file_name);
     if (gen_new_commit (repo_id, head_commit, root_id,
-                        user, buf, NULL, TRUE, TRUE, gc_id, error) < 0)
+                        user, buf, NULL, TRUE, TRUE, gc_id, error) < 0) {
         ret = -1;
+        goto out;
+    }
+
+    seaf_repo_manager_merge_virtual_repo (mgr, repo_id, NULL);
 
 out:
     if (repo)

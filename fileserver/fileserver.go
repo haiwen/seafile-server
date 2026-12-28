@@ -319,6 +319,7 @@ func newHTTPRouter() *mux.Router {
 	r.Handle("/update-api/{.*}", appHandler(updateAPICB))
 	r.Handle("/update-aj/{.*}", appHandler(updateAjaxCB))
 	r.Handle("/upload-blks-api/{.*}", appHandler(uploadBlksAPICB))
+	r.Handle("/update-blks-api/{.*}", appHandler(updateBlksAPICB))
 	r.Handle("/upload-raw-blks-api/{.*}", appHandler(uploadRawBlksAPICB))
 
 	// links api
