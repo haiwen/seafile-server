@@ -3,6 +3,8 @@
 #include "utils.h"
 #include "log.h"
 
+#define MAX_RECURSIVE_DEPTH 256
+
 DiffEntry *
 diff_entry_new (char type, char status, unsigned char *sha1, const char *name)
 {
@@ -92,10 +94,10 @@ diff_files (int n, SeafDirent *dents[], const char *basedir, DiffOptions *opt)
 
 static int
 diff_trees_recursive (int n, SeafDir *trees[],
-                      const char *basedir, DiffOptions *opt);
+                      const char *basedir, int depth, DiffOptions *opt);
 
 static int
-diff_directories (int n, SeafDirent *dents[], const char *basedir, DiffOptions *opt)
+diff_directories (int n, SeafDirent *dents[], const char *basedir, int depth, DiffOptions *opt)
 {
     SeafDirent *dirs[3];
     int i, n_dirs = 0;
@@ -143,7 +145,7 @@ diff_directories (int n, SeafDirent *dents[], const char *basedir, DiffOptions *
 
     char *new_basedir = g_strconcat (basedir, dirname, "/", NULL);
 
-    ret = diff_trees_recursive (n, sub_dirs, new_basedir, opt);
+    ret = diff_trees_recursive (n, sub_dirs, new_basedir, depth+1, opt);
 
     g_free (new_basedir);
 
@@ -155,7 +157,7 @@ free_sub_dirs:
 
 static int
 diff_trees_recursive (int n, SeafDir *trees[],
-                      const char *basedir, DiffOptions *opt)
+                      const char *basedir, int depth, DiffOptions *opt)
 {
     GList *ptrs[3];
     SeafDirent *dents[3];
@@ -164,6 +166,11 @@ diff_trees_recursive (int n, SeafDir *trees[],
     char *first_name;
     gboolean done;
     int ret = 0;
+
+    if (depth >= MAX_RECURSIVE_DEPTH) {
+        seaf_warning ("Recursive depth limit reached in repo %s.\n", opt->store_id);
+        return -1;
+    }
 
     for (i = 0; i < n; ++i) {
         if (trees[i])
@@ -218,7 +225,7 @@ diff_trees_recursive (int n, SeafDir *trees[],
             return ret;
 
         /* Recurse into sub level. */
-        ret = diff_directories (n, dents, basedir, opt);
+        ret = diff_directories (n, dents, basedir, depth, opt);
         if (ret < 0)
             return ret;
     }
@@ -248,7 +255,7 @@ diff_trees (int n, const char *roots[], DiffOptions *opt)
         trees[i] = root;
     }
 
-    ret = diff_trees_recursive (n, trees, "", opt);
+    ret = diff_trees_recursive (n, trees, "", 0, opt);
 
     for (i = 0; i < n; ++i)
         seaf_dir_free (trees[i]);
@@ -369,10 +376,10 @@ diff_commits (SeafCommit *commit1, SeafCommit *commit2, GList **results,
     roots[0] = commit1->root_id;
     roots[1] = commit2->root_id;
 
-    diff_trees (2, roots, &opt);
+    int ret = diff_trees (2, roots, &opt);
     diff_resolve_renames (results);
 
-    return 0;
+    return ret;
 }
 
 int
@@ -398,10 +405,10 @@ diff_commit_roots (const char *store_id, int version,
     roots[0] = root1;
     roots[1] = root2;
 
-    diff_trees (2, roots, &opt);
+    int ret = diff_trees (2, roots, &opt);
     diff_resolve_renames (results);
 
-    return 0;
+    return ret;
 }
 
 static int
@@ -557,10 +564,10 @@ diff_merge_roots (const char *store_id, int version,
     roots[1] = p1_root;
     roots[2] = p2_root;
 
-    diff_trees (3, roots, &opt);
+    int ret = diff_trees (3, roots, &opt);
     diff_resolve_renames (results);
 
-    return 0;
+    return ret;
 }
 
 /* This function only resolve "strict" rename, i.e. two files must be

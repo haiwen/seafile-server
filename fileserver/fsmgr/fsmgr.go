@@ -24,6 +24,10 @@ import (
 
 var json = jsoniter.ConfigCompatibleWithStandardLibrary
 
+const (
+	maxRecursiveDepth = 256
+)
+
 // Seafile is a file object
 type Seafile struct {
 	data     []byte
@@ -871,7 +875,7 @@ func GetFileCountInfoByPath(repoID, rootID, path string) (*FileCountInfo, error)
 		return nil, err
 	}
 
-	info, err := getFileCountInfo(repoID, dirID)
+	info, err := getFileCountInfo(repoID, dirID, 0)
 	if err != nil {
 		err := fmt.Errorf("failed to get file count in repo %s: %v", repoID, err)
 		return nil, err
@@ -880,7 +884,12 @@ func GetFileCountInfoByPath(repoID, rootID, path string) (*FileCountInfo, error)
 	return info, nil
 }
 
-func getFileCountInfo(repoID, dirID string) (*FileCountInfo, error) {
+func getFileCountInfo(repoID, dirID string, depth int) (*FileCountInfo, error) {
+	// Do not count files that exceed the recursion depth.
+	if depth >= maxRecursiveDepth {
+		return &FileCountInfo{}, nil
+	}
+
 	dir, err := GetSeafdir(repoID, dirID)
 	if err != nil {
 		err := fmt.Errorf("failed to get dir: %v", err)
@@ -892,7 +901,7 @@ func getFileCountInfo(repoID, dirID string) (*FileCountInfo, error) {
 	entries := dir.Entries
 	for _, de := range entries {
 		if IsDir(de.Mode) {
-			tmpInfo, err := getFileCountInfo(repoID, de.ID)
+			tmpInfo, err := getFileCountInfo(repoID, de.ID, depth+1)
 			if err != nil {
 				err := fmt.Errorf("failed to get file count: %v", err)
 				return nil, err

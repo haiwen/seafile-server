@@ -14,7 +14,8 @@ import (
 
 // Empty value of sha1
 const (
-	EmptySha1 = "0000000000000000000000000000000000000000"
+	EmptySha1         = "0000000000000000000000000000000000000000"
+	maxRecursiveDepth = 256
 )
 
 type fileCB func(context.Context, string, []*fsmgr.SeafDirent, interface{}) error
@@ -53,10 +54,14 @@ func DiffTrees(n int, roots []string, opt *DiffOptions) error {
 		trees[i] = root
 	}
 
-	return diffTreesRecursive(n, trees, "", opt)
+	return diffTreesRecursive(n, trees, "", 0, opt)
 }
 
-func diffTreesRecursive(n int, trees []*fsmgr.SeafDir, baseDir string, opt *DiffOptions) error {
+func diffTreesRecursive(n int, trees []*fsmgr.SeafDir, baseDir string, depth int, opt *DiffOptions) error {
+	if depth >= maxRecursiveDepth {
+		return fmt.Errorf("recursion depth limit reached in repo %s", opt.RepoID)
+	}
+
 	ptrs := make([][]*fsmgr.SeafDirent, 3)
 
 	for i := 0; i < n; i++ {
@@ -115,7 +120,7 @@ func diffTreesRecursive(n int, trees []*fsmgr.SeafDir, baseDir string, opt *Diff
 		if err := diffFiles(n, baseDir, dents, opt); err != nil {
 			return err
 		}
-		if err := diffDirectories(n, baseDir, dents, opt); err != nil {
+		if err := diffDirectories(n, baseDir, dents, depth, opt); err != nil {
 			return err
 		}
 	}
@@ -139,7 +144,7 @@ func diffFiles(n int, baseDir string, dents []*fsmgr.SeafDirent, opt *DiffOption
 	return opt.FileCB(opt.Ctx, baseDir, files, opt.Data)
 }
 
-func diffDirectories(n int, baseDir string, dents []*fsmgr.SeafDirent, opt *DiffOptions) error {
+func diffDirectories(n int, baseDir string, dents []*fsmgr.SeafDirent, depth int, opt *DiffOptions) error {
 	dirs := make([]*fsmgr.SeafDirent, 3)
 	subDirs := make([]*fsmgr.SeafDir, 3)
 	var nDirs int
@@ -178,7 +183,7 @@ func diffDirectories(n int, baseDir string, dents []*fsmgr.SeafDirent, opt *Diff
 	}
 
 	newBaseDir := baseDir + dirName + "/"
-	return diffTreesRecursive(n, subDirs, newBaseDir, opt)
+	return diffTreesRecursive(n, subDirs, newBaseDir, depth+1, opt)
 }
 
 func direntSame(dentA, dentB *fsmgr.SeafDirent) bool {

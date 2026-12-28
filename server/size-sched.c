@@ -361,6 +361,7 @@ compute_repo_size (void *vjob)
         
         ret = diff_commits (old_head, head, &diff_entries, FALSE);
         if (ret < 0) {
+            g_list_free_full (diff_entries, (GDestroyNotify)diff_entry_free);
             seaf_warning("[scheduler] failed to do diff.\n");
             goto out;
         }

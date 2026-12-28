@@ -661,6 +661,7 @@ handle_missing_virtual_repo (SeafRepoManager *mgr,
 
     int rc = diff_commits (parent, head, &diff_res, TRUE);
     if (rc < 0) {
+        g_list_free_full (diff_res, (GDestroyNotify)diff_entry_free);
         seaf_warning ("Failed to diff commit %s to %s.\n",
                       parent->commit_id, head->commit_id);
         seaf_commit_unref (parent);
