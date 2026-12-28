@@ -37,6 +37,8 @@ char *strcasestr (const char *haystack, const char *needle);
 
 #define SEAF_TMP_EXT "~"
 
+#define MAX_RECURSIVE_DEPTH 256
+
 struct _SeafFSManagerPriv {
     /* GHashTable      *seafile_cache; */
     GHashTable      *bl_cache;
@@ -2416,13 +2418,18 @@ seaf_fs_manager_get_file_size (SeafFSManager *mgr,
 }
 
 static gint64
-get_dir_size (SeafFSManager *mgr, const char *repo_id, int version, const char *id)
+get_dir_size (SeafFSManager *mgr, const char *repo_id, int version, const char *id, int depth)
 {
     SeafDir *dir;
     SeafDirent *seaf_dent;
     guint64 size = 0;
     gint64 result;
     GList *p;
+
+    if (depth >= MAX_RECURSIVE_DEPTH) {
+        seaf_warning ("Recursive depth limit reached in repo %s.\n", repo_id);
+        return -1;
+    }
 
     dir = seaf_fs_manager_get_seafdir (mgr, repo_id, version, id);
     if (!dir)
@@ -2446,7 +2453,7 @@ get_dir_size (SeafFSManager *mgr, const char *repo_id, int version, const char *
             }
             size += result;
         } else if (S_ISDIR(seaf_dent->mode)) {
-            result = get_dir_size (mgr, repo_id, version, seaf_dent->id);
+            result = get_dir_size (mgr, repo_id, version, seaf_dent->id, depth+1);
             if (result < 0) {
                 seaf_dir_free (dir);
                 return result;
@@ -2467,17 +2474,22 @@ seaf_fs_manager_get_fs_size (SeafFSManager *mgr,
 {
      if (strcmp (root_id, EMPTY_SHA1) == 0)
         return 0;
-     return get_dir_size (mgr, repo_id, version, root_id);
+     return get_dir_size (mgr, repo_id, version, root_id, 0);
 }
 
 static int
-count_dir_files (SeafFSManager *mgr, const char *repo_id, int version, const char *id)
+count_dir_files (SeafFSManager *mgr, const char *repo_id, int version, const char *id, int depth)
 {
     SeafDir *dir;
     SeafDirent *seaf_dent;
     int count = 0;
     int result;
     GList *p;
+
+    if (depth >= MAX_RECURSIVE_DEPTH) {
+        seaf_warning ("Recursive depth limit reached in repo %s.\n", repo_id);
+        return -1;
+    }
 
     dir = seaf_fs_manager_get_seafdir (mgr, repo_id, version, id);
     if (!dir)
@@ -2489,7 +2501,7 @@ count_dir_files (SeafFSManager *mgr, const char *repo_id, int version, const cha
         if (S_ISREG(seaf_dent->mode)) {
             count ++;
         } else if (S_ISDIR(seaf_dent->mode)) {
-            result = count_dir_files (mgr, repo_id, version, seaf_dent->id);
+            result = count_dir_files (mgr, repo_id, version, seaf_dent->id, depth+1);
             if (result < 0) {
                 seaf_dir_free (dir);
                 return result;
@@ -2507,6 +2519,7 @@ get_file_count_info (SeafFSManager *mgr,
                      const char *repo_id,
                      int version,
                      const char *id,
+                     int depth,
                      gint64 *dir_count,
                      gint64 *file_count,
                      gint64 *size)
@@ -2515,6 +2528,12 @@ get_file_count_info (SeafFSManager *mgr,
     SeafDirent *seaf_dent;
     GList *p;
     int ret = 0;
+
+	// Do not count files that exceed the recursion depth.
+    if (depth >= MAX_RECURSIVE_DEPTH) {
+        seaf_warning ("Recursive depth limit reached in repo %s.\n", repo_id);
+        return 0;
+    }
 
     dir = seaf_fs_manager_get_seafdir (mgr, repo_id, version, id);
     if (!dir)
@@ -2530,7 +2549,11 @@ get_file_count_info (SeafFSManager *mgr,
         } else if (S_ISDIR(seaf_dent->mode)) {
             (*dir_count)++;
             ret = get_file_count_info (mgr, repo_id, version, seaf_dent->id,
-                                       dir_count, file_count, size);
+                                       depth+1, dir_count, file_count, size);
+            if (ret < 0) {
+                seaf_dir_free (dir);
+                return ret;
+            }
         }
     }
     seaf_dir_free (dir);
@@ -2546,7 +2569,7 @@ seaf_fs_manager_count_fs_files (SeafFSManager *mgr,
 {
      if (strcmp (root_id, EMPTY_SHA1) == 0)
         return 0;
-     return count_dir_files (mgr, repo_id, version, root_id);
+     return count_dir_files (mgr, repo_id, version, root_id, 0);
 }
 
 SeafDir *
@@ -3108,9 +3131,10 @@ seaf_fs_manager_get_file_count_info_by_path (SeafFSManager *mgr,
         goto out;
     }
     if (get_file_count_info (mgr, repo_id, version,
-                             dir_id, &dir_count, &file_count, &size) < 0) {
+                             dir_id, 0, &dir_count, &file_count, &size) < 0) {
         seaf_warning ("Failed to get count info from path %s in repo %.10s.\n",
                       path, repo_id);
+        g_set_error (error, SEAFILE_DOMAIN, SEAF_ERR_GENERAL, "Failed to get count info");
         goto out;
     }
     info = g_object_new (SEAFILE_TYPE_FILE_COUNT_INFO,
