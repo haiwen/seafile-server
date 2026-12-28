@@ -21,49 +21,39 @@ var clientsMutex sync.RWMutex
 // Use atomic operation to increase this value.
 var nextClientID uint64 = 1
 
-// subscriptions is a map from repo_id to Subscribers struct.
-// It's protected by rw mutex.
-var subscriptions map[string]*Subscribers
+// subscriptions maps repo IDs to subscriptions keyed by client ID.
+var subscriptions map[string]map[uint64]Subscription
+
+// subMutex protects subscriptions and each client's Repos map.
 var subMutex sync.RWMutex
 
 // Client contains information about a client.
-// Two go routines are associated with each client to handle message reading and writting.
-// Messages sent to the client have to be written into WCh, since only one go routine can write to a websocket connection.
 type Client struct {
 	// The ID of this client
 	ID uint64
 	// Websocket connection.
 	conn *websocket.Conn
-	// Connections do not support concurrent writers. Protect write with a mutex.
-	connMutex sync.Mutex
+	// WCh queues messages for the single WebSocket data writer.
+	WCh chan *Message
 
-	// WCh is used to write messages to a client.
-	// The structs written into the channel will be converted to JSON and sent to client.
-	WCh chan interface{}
-
-	// Repos is the repos this client subscribed to.
-	Repos      map[string]int64
-	ReposMutex sync.Mutex
-	// Alive is the last time received pong.
-	Alive      time.Time
+	// Repos maps subscribed repo IDs to token expiration times.
+	Repos map[string]int64
+	// Alive holds the time.Time when the last pong was received.
+	Alive      atomic.Value
 	ConnCloser *z.Closer
 	// Addr is the address of client.
 	Addr string
-	// User is the user of client.
-	User string
 }
 
-// Subscribers contains the clients who subscribe to a repo's notifications.
-type Subscribers struct {
-	// Clients is a map from client id to Client struct, protected by rw mutex.
-	Clients map[uint64]*Client
-	Mutex   sync.RWMutex
+type Subscription struct {
+	Client *Client
+	User   string
 }
 
 // Init inits clients and subscriptions.
 func Init() {
 	clients = make(map[uint64]*Client)
-	subscriptions = make(map[string]*Subscribers)
+	subscriptions = make(map[string]map[uint64]Subscription)
 }
 
 // NewClient creates a new client.
@@ -71,9 +61,9 @@ func NewClient(conn *websocket.Conn, addr string) *Client {
 	client := new(Client)
 	client.ID = atomic.AddUint64(&nextClientID, 1)
 	client.conn = conn
-	client.WCh = make(chan interface{}, chanBufSize)
+	client.WCh = make(chan *Message, chanBufSize)
 	client.Repos = make(map[string]int64)
-	client.Alive = time.Now()
+	client.Alive.Store(time.Now())
 	client.Addr = addr
 	client.ConnCloser = z.NewCloser(0)
 
@@ -92,12 +82,4 @@ func UnregisterClient(client *Client) {
 	clientsMutex.Lock()
 	delete(clients, client.ID)
 	clientsMutex.Unlock()
-}
-
-func newSubscribers(client *Client) *Subscribers {
-	subscribers := new(Subscribers)
-	subscribers.Clients = make(map[uint64]*Client)
-	subscribers.Clients[client.ID] = client
-
-	return subscribers
 }
