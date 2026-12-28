@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -26,6 +27,17 @@ func IsObjectIDValid(objID string) bool {
 		return false
 	}
 	return true
+}
+
+func VerifyIDs(repoID string, objID string) error {
+	if !IsValidUUID(repoID) {
+		return errors.New("invalid repo id")
+	}
+	if !IsObjectIDValid(objID) {
+		return errors.New("invalid object id")
+	}
+
+	return nil
 }
 
 type SeahubClaims struct {

@@ -6,7 +6,6 @@ import (
 	"compress/zlib"
 	"crypto/sha1"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -562,6 +561,10 @@ func (seafdir *SeafDir) FromData(p []byte, reader io.ReadCloser) error {
 
 // ReadRaw reads data in binary format from storage backend.
 func ReadRaw(repoID string, objID string, w io.Writer) error {
+	if err := utils.VerifyIDs(repoID, objID); err != nil {
+		return err
+	}
+
 	err := store.Read(repoID, objID, w)
 	if err != nil {
 		return err
@@ -572,6 +575,10 @@ func ReadRaw(repoID string, objID string, w io.Writer) error {
 
 // WriteRaw writes data in binary format to storage backend.
 func WriteRaw(repoID string, objID string, r io.Reader) error {
+	if err := utils.VerifyIDs(repoID, objID); err != nil {
+		return err
+	}
+
 	err := store.Write(repoID, objID, r, false)
 	if err != nil {
 		return err
@@ -590,7 +597,6 @@ func GetSeafileWithZlibReader(repoID string, fileID string, reader io.ReadCloser
 }
 
 func getSeafile(repoID string, fileID string, reader io.ReadCloser) (*Seafile, error) {
-
 	var buf bytes.Buffer
 	seafile := new(Seafile)
 	if fileID == EmptySha1 {
@@ -627,14 +633,7 @@ func SaveSeafile(repoID string, seafile *Seafile) error {
 		return nil
 	}
 
-	if !utils.IsValidUUID(repoID) {
-		return errors.New("invalid repo id")
-	}
-	if !utils.IsObjectIDValid(fileID) {
-		return errors.New("invalid file id")
-	}
-
-	exist, _ := store.Exists(repoID, fileID)
+	exist, _ := Exists(repoID, fileID)
 	if exist {
 		return nil
 	}
@@ -735,14 +734,7 @@ func SaveSeafdir(repoID string, seafdir *SeafDir) error {
 		return nil
 	}
 
-	if !utils.IsValidUUID(repoID) {
-		return errors.New("invalid repo id")
-	}
-	if !utils.IsObjectIDValid(dirID) {
-		return errors.New("invalid dir id")
-	}
-
-	exist, _ := store.Exists(repoID, dirID)
+	exist, _ := Exists(repoID, dirID)
 	if exist {
 		return nil
 	}
@@ -769,6 +761,10 @@ func Exists(repoID string, objID string) (bool, error) {
 	if objID == EmptySha1 {
 		return true, nil
 	}
+	if err := utils.VerifyIDs(repoID, objID); err != nil {
+		return false, err
+	}
+
 	return store.Exists(repoID, objID)
 }
 
