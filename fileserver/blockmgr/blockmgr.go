@@ -2,8 +2,11 @@
 package blockmgr
 
 import (
-	"github.com/haiwen/seafile-server/fileserver/objstore"
+	"errors"
 	"io"
+
+	"github.com/haiwen/seafile-server/fileserver/objstore"
+	"github.com/haiwen/seafile-server/fileserver/utils"
 )
 
 var store *objstore.ObjectStore
@@ -25,6 +28,13 @@ func Read(repoID string, blockID string, w io.Writer) error {
 
 // Write writes block to storage backend.
 func Write(repoID string, blockID string, r io.Reader) error {
+	if !utils.IsValidUUID(repoID) {
+		return errors.New("invalid repo id")
+	}
+	if !utils.IsObjectIDValid(blockID) {
+		return errors.New("invalid block id")
+	}
+
 	err := store.Write(repoID, blockID, r, false)
 	if err != nil {
 		return err

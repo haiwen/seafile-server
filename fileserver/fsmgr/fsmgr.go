@@ -6,6 +6,7 @@ import (
 	"compress/zlib"
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -626,6 +627,13 @@ func SaveSeafile(repoID string, seafile *Seafile) error {
 		return nil
 	}
 
+	if !utils.IsValidUUID(repoID) {
+		return errors.New("invalid repo id")
+	}
+	if !utils.IsObjectIDValid(fileID) {
+		return errors.New("invalid file id")
+	}
+
 	exist, _ := store.Exists(repoID, fileID)
 	if exist {
 		return nil
@@ -726,6 +734,14 @@ func SaveSeafdir(repoID string, seafdir *SeafDir) error {
 	if dirID == EmptySha1 {
 		return nil
 	}
+
+	if !utils.IsValidUUID(repoID) {
+		return errors.New("invalid repo id")
+	}
+	if !utils.IsObjectIDValid(dirID) {
+		return errors.New("invalid dir id")
+	}
+
 	exist, _ := store.Exists(repoID, dirID)
 	if exist {
 		return nil
@@ -781,7 +797,7 @@ func GetSeafdirByPath(repoID string, rootID string, path string) (*SeafDir, erro
 		return nil, errors
 	}
 
-	path = filepath.Join("/", path)
+	path = strings.TrimSuffix(path, "/")
 	parts := strings.FieldsFunc(path, comp)
 	for _, name := range parts {
 		dirID := ""
@@ -825,7 +841,7 @@ func GetSeafdirIDByPath(repoID, rootID, path string) (string, error) {
 func GetObjIDByPath(repoID, rootID, path string) (string, uint32, error) {
 	var name string
 	var baseDir *SeafDir
-	formatPath := filepath.Join(path)
+	formatPath := strings.TrimSuffix(path, "/")
 	if len(formatPath) == 0 || formatPath == "/" {
 		return rootID, syscall.S_IFDIR, nil
 	}
