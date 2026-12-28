@@ -604,26 +604,36 @@ func removeVirtualRepoOndisk(repoID string, cloudMode bool) error {
 	if err != nil {
 		return err
 	}
-	sqlStr = "SELECT name, repo_id, commit_id FROM Branch WHERE repo_id=?"
+	sqlStr = "SELECT name FROM Branch WHERE repo_id=?"
 	rows, err := seafileDB.QueryContext(ctx, sqlStr, repoID)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
+
+	var names []string
 	for rows.Next() {
-		var name, id, commitID string
-		if err := rows.Scan(&name, &id, &commitID); err != nil {
-			if err != sql.ErrNoRows {
-				return err
-			}
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return err
 		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	// Release the query's connection
+	rows.Close()
+
+	for _, name := range names {
 		sqlStr := "DELETE FROM RepoHead WHERE branch_name = ? AND repo_id = ?"
-		_, err := seafileDB.ExecContext(ctx, sqlStr, name, id)
+		_, err := seafileDB.ExecContext(ctx, sqlStr, name, repoID)
 		if err != nil {
 			return err
 		}
 		sqlStr = "DELETE FROM Branch WHERE name=? AND repo_id=?"
-		_, err = seafileDB.ExecContext(ctx, sqlStr, name, id)
+		_, err = seafileDB.ExecContext(ctx, sqlStr, name, repoID)
 		if err != nil {
 			return err
 		}
