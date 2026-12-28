@@ -1992,8 +1992,12 @@ func checkFilesWithSameName(repo *repomgr.Repo, canonPath string, fileNames []st
 		return false
 	}
 
+	taken := make(map[string]bool)
+	for _, entry := range dir.Entries {
+		taken[entry.Name] = true
+	}
 	for _, name := range fileNames {
-		uniqueName := genUniqueName(name, dir.Entries)
+		uniqueName := genUniqueName(name, taken)
 		if uniqueName == "" {
 			return true
 		}
@@ -2507,32 +2511,40 @@ func postMultiFilesRecursive(repo *repomgr.Repo, dirID, toPath, user string, den
 }
 
 func addNewEntries(repo *repomgr.Repo, user string, oldDents *[]*fsmgr.SeafDirent, newDents []*fsmgr.SeafDirent, replaceExisted bool, names *[]string) error {
+	// Generated names avoid the names of all incoming entries, also of those not added yet.
+	taken := make(map[string]bool)
+	for _, entry := range *oldDents {
+		taken[entry.Name] = true
+	}
 	for _, dent := range newDents {
-		var replace bool
-		var uniqueName string
-		if replaceExisted {
+		taken[dent.Name] = true
+	}
+	added := make(map[string]bool)
+
+	for _, dent := range newDents {
+		if replaceExisted && !added[dent.Name] {
 			for i, entry := range *oldDents {
-				if entry.Name == dent.Name {
-					replace = true
+				// Never replace a directory with a file: that drops the whole subtree.
+				if entry.Name == dent.Name && (fsmgr.IsDir(dent.Mode) || !fsmgr.IsDir(entry.Mode)) {
 					*oldDents = append((*oldDents)[:i], (*oldDents)[i+1:]...)
 					break
 				}
 			}
 		}
 
-		if replace {
-			uniqueName = dent.Name
-		} else {
-			uniqueName = genUniqueName(dent.Name, *oldDents)
+		uniqueName := dent.Name
+		if nameExists(*oldDents, uniqueName) {
+			uniqueName = genUniqueName(dent.Name, taken)
 		}
-		if uniqueName != "" {
-			newDent := fsmgr.NewDirent(dent.ID, uniqueName, dent.Mode, dent.Mtime, user, dent.Size)
-			*oldDents = append(*oldDents, newDent)
-			*names = append(*names, uniqueName)
-		} else {
+		if uniqueName == "" {
 			err := fmt.Errorf("failed to generate unique name for %s", dent.Name)
 			return err
 		}
+		taken[uniqueName] = true
+		added[uniqueName] = true
+		newDent := fsmgr.NewDirent(dent.ID, uniqueName, dent.Mode, dent.Mtime, user, dent.Size)
+		*oldDents = append(*oldDents, newDent)
+		*names = append(*names, uniqueName)
 	}
 
 	sort.Sort(Dirents(*oldDents))
@@ -2540,23 +2552,11 @@ func addNewEntries(repo *repomgr.Repo, user string, oldDents *[]*fsmgr.SeafDiren
 	return nil
 }
 
-func genUniqueName(fileName string, entries []*fsmgr.SeafDirent) string {
-	var uniqueName string
-	var name string
+func genUniqueName(fileName string, taken map[string]bool) string {
+	uniqueName := fileName
 	i := 1
-	dot := strings.LastIndex(fileName, ".")
-	if dot < 0 {
-		name = fileName
-	} else {
-		name = fileName[:dot]
-	}
-	uniqueName = fileName
-	for nameExists(entries, uniqueName) && i <= duplicateNamesCount {
-		if dot < 0 {
-			uniqueName = fmt.Sprintf("%s (%d)", name, i)
-		} else {
-			uniqueName = fmt.Sprintf("%s (%d).%s", name, i, fileName[dot+1:])
-		}
+	for taken[uniqueName] && i <= duplicateNamesCount {
+		uniqueName = numberedName(fileName, i)
 		i++
 	}
 
@@ -2565,6 +2565,32 @@ func genUniqueName(fileName string, entries []*fsmgr.SeafDirent) string {
 	}
 
 	return ""
+}
+
+// Clients skip files with a longer name.
+const maxNameBytes = 255
+
+// numberedName adds a number before the extension and shortens the name to fit the limit.
+func numberedName(fileName string, i int) string {
+	name, ext := fileName, ""
+	if dot := strings.LastIndex(fileName, "."); dot >= 0 {
+		name, ext = fileName[:dot], fileName[dot:]
+	}
+	number := fmt.Sprintf(" (%d)", i)
+	room := maxNameBytes - len(number) - len(ext)
+	if room < min(len(name), utf8.UTFMax) {
+		// The extension leaves no space for the name, so shorten it as well.
+		name, ext = fileName, ""
+		room = maxNameBytes - len(number)
+	}
+	if len(name) > room {
+		for room > 0 && !utf8.RuneStart(name[room]) {
+			room--
+		}
+		name = name[:room]
+	}
+
+	return name + number + ext
 }
 
 func nameExists(entries []*fsmgr.SeafDirent, fileName string) bool {
@@ -3569,7 +3595,7 @@ func checkFileExists(storeID, rootID, parentDir, fileName string) (bool, error) 
 	var ret bool
 	entries := dir.Entries
 	for _, de := range entries {
-		if de.Name == fileName {
+		if de.Name == fileName && fsmgr.IsRegular(de.Mode) {
 			ret = true
 			break
 		}
