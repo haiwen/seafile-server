@@ -271,6 +271,8 @@ func main() {
 
 	metrics.Init()
 
+	startWebAPI()
+
 	router := newHTTPRouter()
 
 	go handleSignals()

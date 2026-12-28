@@ -348,6 +348,11 @@ type UserInfo struct {
 }
 
 func checkFileAccess(repoID, token, cookie, filePath, op, ipAddr, userAgent string) (string, *appError) {
+	if token == "" && op == "download" {
+		if user := sessionFileUser(repoID, filePath, cookie, ipAddr, userAgent); user != "" {
+			return user, nil
+		}
+	}
 	tokenString, err := utils.GenSeahubJWTToken()
 	if err != nil {
 		err := fmt.Errorf("failed to sign jwt token: %v", err)
@@ -4029,6 +4034,11 @@ type ShareLinkInfo struct {
 }
 
 func queryShareLinkInfo(token, cookie, opType, ipAddr, userAgent string) (*ShareLinkInfo, *appError) {
+	if opType == "file" {
+		if info := publicLinkInfo(token, cookie, ipAddr, userAgent); info != nil {
+			return info, nil
+		}
+	}
 	tokenString, err := utils.GenSeahubJWTToken()
 	if err != nil {
 		err := fmt.Errorf("failed to sign jwt token: %v", err)
