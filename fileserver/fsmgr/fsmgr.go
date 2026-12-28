@@ -797,7 +797,7 @@ func GetSeafdirByPath(repoID string, rootID string, path string) (*SeafDir, erro
 		return nil, errors
 	}
 
-	path = strings.TrimSuffix(path, "/")
+	path = strings.TrimRight(path, "/")
 	parts := strings.FieldsFunc(path, comp)
 	for _, name := range parts {
 		dirID := ""
@@ -841,7 +841,7 @@ func GetSeafdirIDByPath(repoID, rootID, path string) (string, error) {
 func GetObjIDByPath(repoID, rootID, path string) (string, uint32, error) {
 	var name string
 	var baseDir *SeafDir
-	formatPath := strings.TrimSuffix(path, "/")
+	formatPath := strings.TrimRight(path, "/")
 	if len(formatPath) == 0 || formatPath == "/" {
 		return rootID, syscall.S_IFDIR, nil
 	}
