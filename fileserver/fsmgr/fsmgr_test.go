@@ -4,14 +4,14 @@ import (
 	"fmt"
 	"os"
 	"testing"
+
+	log "github.com/sirupsen/logrus"
 )
 
 const (
-	seafileConfPath = "/tmp/conf"
-	seafileDataDir  = "/tmp/conf/seafile-data"
-	repoID          = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
-	blkID           = "0401fc662e3bc87a41f299a907c056aaf8322a26"
-	subDirID        = "0401fc662e3bc87a41f299a907c056aaf8322a27"
+	repoID   = "b1f2ad61-9164-418a-a47f-ab805dbd5694"
+	blkID    = "0401fc662e3bc87a41f299a907c056aaf8322a26"
+	subDirID = "0401fc662e3bc87a41f299a907c056aaf8322a27"
 )
 
 var dirID string
@@ -55,27 +55,18 @@ func createFile() error {
 	return nil
 }
 
-func delFile() error {
-	err := os.RemoveAll(seafileConfPath)
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
 func TestMain(m *testing.M) {
-	Init(seafileConfPath, seafileDataDir, 2<<30)
-	err := createFile()
+	dir, err := os.MkdirTemp("", "fsmgr")
 	if err != nil {
-		fmt.Printf("Failed to create test file : %v.\n", err)
-		os.Exit(1)
+		log.Fatalf("Failed to create test dir : %v", err)
+	}
+	Init(dir, dir, 2<<30)
+	if err := createFile(); err != nil {
+		os.RemoveAll(dir)
+		log.Fatalf("Failed to create test file : %v", err)
 	}
 	code := m.Run()
-	err = delFile()
-	if err != nil {
-		fmt.Printf("Failed to remove test file : %v\n", err)
-	}
+	os.RemoveAll(dir)
 	os.Exit(code)
 }
 

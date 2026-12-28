@@ -3,7 +3,6 @@ package diff
 import (
 	"context"
 	"fmt"
-	"os"
 	"syscall"
 	"testing"
 
@@ -11,10 +10,8 @@ import (
 )
 
 const (
-	emptySHA1               = "0000000000000000000000000000000000000000"
-	diffTestSeafileConfPath = "/tmp/conf"
-	diffTestSeafileDataDir  = "/tmp/conf/seafile-data"
-	diffTestRepoID          = "0d18a711-c988-4f7b-960c-211b34705ce3"
+	emptySHA1      = "0000000000000000000000000000000000000000"
+	diffTestRepoID = "0d18a711-c988-4f7b-960c-211b34705ce3"
 )
 
 var diffTestTree1 string
@@ -44,12 +41,12 @@ var diffTestDirID2 string
 */
 
 func TestDiffTrees(t *testing.T) {
-	fsmgr.Init(diffTestSeafileConfPath, diffTestSeafileDataDir, 2<<30)
+	dir := t.TempDir()
+	fsmgr.Init(dir, dir, 2<<30)
 
 	err := diffTestCreateTestDir()
 	if err != nil {
-		fmt.Printf("failed to create test dir: %v", err)
-		os.Exit(1)
+		t.Fatalf("failed to create test dir: %v", err)
 	}
 
 	t.Run("test1", testDiffTrees1)
@@ -57,11 +54,6 @@ func TestDiffTrees(t *testing.T) {
 	t.Run("test3", testDiffTrees3)
 	t.Run("test4", testDiffTrees4)
 	t.Run("test5", testDiffTrees5)
-
-	err = diffTestDelFile()
-	if err != nil {
-		fmt.Printf("failed to remove test file : %v", err)
-	}
 }
 
 func diffTestCreateTestDir() error {
@@ -121,9 +113,11 @@ func testDiffTrees1(t *testing.T) {
 		DirCB:  diffTestDirCB,
 		RepoID: diffTestRepoID}
 	opt.Data = &results
-	DiffTrees(2, []string{diffTestTree2, diffTestTree1}, opt)
+	if err := DiffTrees(2, []string{diffTestTree2, diffTestTree1}, opt); err != nil {
+		t.Fatal(err)
+	}
 	if len(results) != 1 {
-		t.Errorf("data length is %d not 1", len(results))
+		t.Fatalf("data length is %d not 1", len(results))
 	}
 	var ret = make([]string, len(results))
 	for k, v := range results {
@@ -141,9 +135,11 @@ func testDiffTrees2(t *testing.T) {
 		DirCB:  diffTestDirCB,
 		RepoID: diffTestRepoID}
 	opt.Data = &results
-	DiffTrees(2, []string{diffTestTree3, diffTestTree1}, opt)
+	if err := DiffTrees(2, []string{diffTestTree3, diffTestTree1}, opt); err != nil {
+		t.Fatal(err)
+	}
 	if len(results) != 1 {
-		t.Errorf("data length is %d not 1", len(results))
+		t.Fatalf("data length is %d not 1", len(results))
 	}
 	var ret = make([]string, len(results))
 	for k, v := range results {
@@ -162,9 +158,11 @@ func testDiffTrees3(t *testing.T) {
 		DirCB:  diffTestDirCB,
 		RepoID: diffTestRepoID}
 	opt.Data = &results
-	DiffTrees(2, []string{diffTestTree4, diffTestTree1}, opt)
+	if err := DiffTrees(2, []string{diffTestTree4, diffTestTree1}, opt); err != nil {
+		t.Fatal(err)
+	}
 	if len(results) != 2 {
-		t.Errorf("data length is %d not 1", len(results))
+		t.Fatalf("data length is %d not 2", len(results))
 	}
 
 	var ret = make([]string, len(results))
@@ -186,9 +184,11 @@ func testDiffTrees4(t *testing.T) {
 		DirCB:  diffTestDirCB,
 		RepoID: diffTestRepoID}
 	opt.Data = &results
-	DiffTrees(2, []string{diffTestTree4, diffTestTree3}, opt)
+	if err := DiffTrees(2, []string{diffTestTree4, diffTestTree3}, opt); err != nil {
+		t.Fatal(err)
+	}
 	if len(results) != 2 {
-		t.Errorf("data length is %d not 1", len(results))
+		t.Fatalf("data length is %d not 2", len(results))
 	}
 
 	var ret = make([]string, len(results))
@@ -210,9 +210,11 @@ func testDiffTrees5(t *testing.T) {
 		DirCB:  diffTestDirCB,
 		RepoID: diffTestRepoID}
 	opt.Data = &results
-	DiffTrees(2, []string{diffTestTree3, diffTestTree2}, opt)
+	if err := DiffTrees(2, []string{diffTestTree3, diffTestTree2}, opt); err != nil {
+		t.Fatal(err)
+	}
 	if len(results) != 1 {
-		t.Errorf("data length is %d not 1", len(results))
+		t.Fatalf("data length is %d not 1", len(results))
 	}
 	var ret = make([]string, len(results))
 	for k, v := range results {
@@ -234,15 +236,6 @@ func diffTestCreateSeafdir(dents []*fsmgr.SeafDirent) (string, error) {
 	}
 
 	return seafdir.DirID, nil
-}
-
-func diffTestDelFile() error {
-	err := os.RemoveAll(diffTestSeafileConfPath)
-	if err != nil {
-		return err
-	}
-
-	return nil
 }
 
 func diffTestFileCB(ctx context.Context, baseDir string, files []*fsmgr.SeafDirent, data interface{}) error {
