@@ -61,6 +61,8 @@
 #define FS_ID_LIST_MAX_WORKERS 3
 #define FS_ID_LIST_TOKEN_LEN 36
 
+#define MAX_SYNC_REPO_COUNT 5000
+
 struct _HttpServer {
     evbase_t *evbase;
     evhtp_t *evhtp;
@@ -1464,7 +1466,7 @@ head_commits_multi_cb (evhtp_request_t *req, void *arg)
     }
 
     n = json_array_size (repo_id_array);
-    if (n == 0) {
+    if (n == 0 || n > MAX_SYNC_REPO_COUNT) {
         evhtp_send_reply (req, EVHTP_RES_BADREQ);
         goto out;
     }
