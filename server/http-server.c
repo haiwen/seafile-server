@@ -1273,7 +1273,6 @@ include_invalid_path (SeafCommit *base_commit, SeafCommit *new_commit) {
 
     int rc = diff_commits (base_commit, new_commit, &diff_entries, FALSE);
     if (rc < 0) {
-        g_list_free_full (diff_entries, (GDestroyNotify)diff_entry_free);
         seaf_warning ("Failed to check invalid path.\n");
         return TRUE;
     }

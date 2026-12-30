@@ -5808,7 +5808,6 @@ detect_rename_revision (SeafRepo *repo,
         rc = diff_commits (p1, commit, &diff_res, FALSE);
         seaf_commit_unref (p1);
         if (rc < 0) {
-            g_list_free_full (diff_res, (GDestroyNotify)diff_entry_free);
             seaf_warning ("Failed to diff.\n");
             return FALSE;
         }
@@ -6958,7 +6957,6 @@ seaf_repo_diff (SeafRepo *repo, const char *old, const char *new, int fold_dir_r
             seaf_commit_unref (c2);
             if (ret < 0) {
                 *error = g_strdup("Failed to do diff");
-                g_list_free_full (diff_entries, (GDestroyNotify)diff_entry_free);
                 return NULL;
             }
             return diff_entries;
@@ -6984,8 +6982,6 @@ seaf_repo_diff (SeafRepo *repo, const char *old, const char *new, int fold_dir_r
     /* do diff */
     ret = diff_commits (c1, c2, &diff_entries, fold_dir_results);
     if (ret < 0) {
-        g_list_free_full (diff_entries, (GDestroyNotify)diff_entry_free);
-        diff_entries = NULL;
         *error = g_strdup("Failed to do diff");
     }
 
