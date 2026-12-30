@@ -131,6 +131,10 @@ func (commit *Commit) ToData(w io.Writer) error {
 
 // ReadRaw reads data in binary format from storage backend.
 func ReadRaw(repoID string, commitID string, w io.Writer) error {
+	if err := utils.VerifyIDs(repoID, commitID); err != nil {
+		return err
+	}
+
 	err := store.Read(repoID, commitID, w)
 	if err != nil {
 		return err
@@ -140,6 +144,10 @@ func ReadRaw(repoID string, commitID string, w io.Writer) error {
 
 // WriteRaw writes data in binary format to storage backend.
 func WriteRaw(repoID string, commitID string, r io.Reader) error {
+	if err := utils.VerifyIDs(repoID, commitID); err != nil {
+		return err
+	}
+
 	err := store.Write(repoID, commitID, r, false)
 	if err != nil {
 		return err
@@ -165,7 +173,7 @@ func Load(repoID string, commitID string) (*Commit, error) {
 
 // Save commit to storage backend.
 func Save(commit *Commit) error {
-	exist, _ := store.Exists(commit.RepoID, commit.CommitID)
+	exist, _ := Exists(commit.RepoID, commit.CommitID)
 	if exist {
 		return nil
 	}
@@ -186,5 +194,9 @@ func Save(commit *Commit) error {
 
 // Exists checks commit if exists.
 func Exists(repoID string, commitID string) (bool, error) {
+	if err := utils.VerifyIDs(repoID, commitID); err != nil {
+		return false, err
+	}
+
 	return store.Exists(repoID, commitID)
 }

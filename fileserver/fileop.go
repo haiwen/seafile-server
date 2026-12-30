@@ -1067,6 +1067,11 @@ func parseDirFilelist(repo *repomgr.Repo, obj map[string]interface{}) ([]fsmgr.S
 		}
 
 		if strings.Contains(name, "/") {
+			for _, partName := range strings.Split(name, "/") {
+				if shouldIgnoreFile(partName) {
+					return nil, errors.New("invalid file name")
+				}
+			}
 			rpath := filepath.Join(parentDir, name)
 			dent, err := fsmgr.GetDirentByPath(repo.StoreID, repo.RootID, rpath)
 			if err != nil {
@@ -2578,9 +2583,12 @@ func nameExists(entries []*fsmgr.SeafDirent, fileName string) bool {
 }
 
 func shouldIgnore(fileName string) bool {
+	if fileName == "" {
+		return true
+	}
 	parts := strings.Split(fileName, "/")
 	for _, name := range parts {
-		if name == ".." {
+		if name == "." || name == ".." {
 			return true
 		}
 	}
@@ -3386,8 +3394,12 @@ func doUpdate(rsp http.ResponseWriter, r *http.Request, fsm *recvData, isAjax bo
 
 	headIDs, ok := r.Form["head"]
 	var headID string
-	if ok {
+	if ok && len(headIDs) > 0 {
 		headID = headIDs[0]
+		if headID != "" && !utils.IsObjectIDValid(headID) {
+			msg := "Invalid head commit id.\n"
+			return &appError{nil, msg, http.StatusBadRequest}
+		}
 	}
 
 	if err := putFile(rsp, r, repoID, parentDir, user, fileName, fsm, headID, lastModify, isAjax); err != nil {

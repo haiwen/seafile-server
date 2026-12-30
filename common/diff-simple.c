@@ -369,7 +369,11 @@ diff_commits (SeafCommit *commit1, SeafCommit *commit2, GList **results,
     roots[0] = commit1->root_id;
     roots[1] = commit2->root_id;
 
-    diff_trees (2, roots, &opt);
+    if (diff_trees (2, roots, &opt) < 0) {
+        g_list_free_full (*results, (GDestroyNotify)diff_entry_free);
+        *results = NULL;
+        return -1;
+    }
     diff_resolve_renames (results);
 
     return 0;
@@ -398,7 +402,11 @@ diff_commit_roots (const char *store_id, int version,
     roots[0] = root1;
     roots[1] = root2;
 
-    diff_trees (2, roots, &opt);
+    if (diff_trees (2, roots, &opt) < 0) {
+        g_list_free_full (*results, (GDestroyNotify)diff_entry_free);
+        *results = NULL;
+        return -1;
+    }
     diff_resolve_renames (results);
 
     return 0;
@@ -522,13 +530,19 @@ diff_merge (SeafCommit *merge, GList **results, gboolean fold_dir_diff)
     roots[1] = parent1->root_id;
     roots[2] = parent2->root_id;
 
-    int ret = diff_trees (3, roots, &opt);
+    if (diff_trees (3, roots, &opt) < 0) {
+        seaf_commit_unref (parent1);
+        seaf_commit_unref (parent2);
+        g_list_free_full (*results, (GDestroyNotify)diff_entry_free);
+        *results = NULL;
+        return -1;
+    }
     diff_resolve_renames (results);
 
     seaf_commit_unref (parent1);
     seaf_commit_unref (parent2);
 
-    return ret;
+    return 0;
 }
 
 int
@@ -557,7 +571,11 @@ diff_merge_roots (const char *store_id, int version,
     roots[1] = p1_root;
     roots[2] = p2_root;
 
-    diff_trees (3, roots, &opt);
+    if (diff_trees (3, roots, &opt) < 0) {
+        g_list_free_full (*results, (GDestroyNotify)diff_entry_free);
+        *results = NULL;
+        return -1;
+    }
     diff_resolve_renames (results);
 
     return 0;

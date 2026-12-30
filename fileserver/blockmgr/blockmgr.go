@@ -2,8 +2,10 @@
 package blockmgr
 
 import (
-	"github.com/haiwen/seafile-server/fileserver/objstore"
 	"io"
+
+	"github.com/haiwen/seafile-server/fileserver/objstore"
+	"github.com/haiwen/seafile-server/fileserver/utils"
 )
 
 var store *objstore.ObjectStore
@@ -15,6 +17,10 @@ func Init(seafileConfPath string, seafileDataDir string) {
 
 // Read reads block from storage backend.
 func Read(repoID string, blockID string, w io.Writer) error {
+	if err := utils.VerifyIDs(repoID, blockID); err != nil {
+		return err
+	}
+
 	err := store.Read(repoID, blockID, w)
 	if err != nil {
 		return err
@@ -25,6 +31,10 @@ func Read(repoID string, blockID string, w io.Writer) error {
 
 // Write writes block to storage backend.
 func Write(repoID string, blockID string, r io.Reader) error {
+	if err := utils.VerifyIDs(repoID, blockID); err != nil {
+		return err
+	}
+
 	err := store.Write(repoID, blockID, r, false)
 	if err != nil {
 		return err
@@ -35,11 +45,19 @@ func Write(repoID string, blockID string, r io.Reader) error {
 
 // Exists checks block if exists.
 func Exists(repoID string, blockID string) (bool, error) {
+	if err := utils.VerifyIDs(repoID, blockID); err != nil {
+		return false, err
+	}
+
 	return store.Exists(repoID, blockID)
 }
 
 // Stat calculates block size.
 func Stat(repoID string, blockID string) (int64, error) {
+	if err := utils.VerifyIDs(repoID, blockID); err != nil {
+		return -1, err
+	}
+
 	ret, err := store.Stat(repoID, blockID)
 	return ret, err
 }

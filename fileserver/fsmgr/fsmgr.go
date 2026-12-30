@@ -561,6 +561,10 @@ func (seafdir *SeafDir) FromData(p []byte, reader io.ReadCloser) error {
 
 // ReadRaw reads data in binary format from storage backend.
 func ReadRaw(repoID string, objID string, w io.Writer) error {
+	if err := utils.VerifyIDs(repoID, objID); err != nil {
+		return err
+	}
+
 	err := store.Read(repoID, objID, w)
 	if err != nil {
 		return err
@@ -571,6 +575,10 @@ func ReadRaw(repoID string, objID string, w io.Writer) error {
 
 // WriteRaw writes data in binary format to storage backend.
 func WriteRaw(repoID string, objID string, r io.Reader) error {
+	if err := utils.VerifyIDs(repoID, objID); err != nil {
+		return err
+	}
+
 	err := store.Write(repoID, objID, r, false)
 	if err != nil {
 		return err
@@ -589,7 +597,6 @@ func GetSeafileWithZlibReader(repoID string, fileID string, reader io.ReadCloser
 }
 
 func getSeafile(repoID string, fileID string, reader io.ReadCloser) (*Seafile, error) {
-
 	var buf bytes.Buffer
 	seafile := new(Seafile)
 	if fileID == EmptySha1 {
@@ -626,7 +633,7 @@ func SaveSeafile(repoID string, seafile *Seafile) error {
 		return nil
 	}
 
-	exist, _ := store.Exists(repoID, fileID)
+	exist, _ := Exists(repoID, fileID)
 	if exist {
 		return nil
 	}
@@ -726,7 +733,8 @@ func SaveSeafdir(repoID string, seafdir *SeafDir) error {
 	if dirID == EmptySha1 {
 		return nil
 	}
-	exist, _ := store.Exists(repoID, dirID)
+
+	exist, _ := Exists(repoID, dirID)
 	if exist {
 		return nil
 	}
@@ -753,6 +761,10 @@ func Exists(repoID string, objID string) (bool, error) {
 	if objID == EmptySha1 {
 		return true, nil
 	}
+	if err := utils.VerifyIDs(repoID, objID); err != nil {
+		return false, err
+	}
+
 	return store.Exists(repoID, objID)
 }
 
@@ -781,10 +793,10 @@ func GetSeafdirByPath(repoID string, rootID string, path string) (*SeafDir, erro
 		return nil, errors
 	}
 
-	path = filepath.Join("/", path)
+	path = strings.TrimRight(path, "/")
 	parts := strings.FieldsFunc(path, comp)
-	var dirID string
 	for _, name := range parts {
+		dirID := ""
 		entries := dir.Entries
 		for _, v := range entries {
 			if v.Name == name && IsDir(v.Mode) {
@@ -793,7 +805,7 @@ func GetSeafdirByPath(repoID string, rootID string, path string) (*SeafDir, erro
 			}
 		}
 
-		if dirID == `` {
+		if dirID == "" {
 			return nil, ErrPathNoExist
 		}
 
@@ -825,7 +837,7 @@ func GetSeafdirIDByPath(repoID, rootID, path string) (string, error) {
 func GetObjIDByPath(repoID, rootID, path string) (string, uint32, error) {
 	var name string
 	var baseDir *SeafDir
-	formatPath := filepath.Join(path)
+	formatPath := strings.TrimRight(path, "/")
 	if len(formatPath) == 0 || formatPath == "/" {
 		return rootID, syscall.S_IFDIR, nil
 	}
