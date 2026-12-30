@@ -61,6 +61,8 @@
 #define FS_ID_LIST_MAX_WORKERS 3
 #define FS_ID_LIST_TOKEN_LEN 36
 
+#define MAX_SYNC_REPO_COUNT 5000
+
 struct _HttpServer {
     evbase_t *evbase;
     evhtp_t *evhtp;
@@ -1472,7 +1474,7 @@ head_commits_multi_cb (evhtp_request_t *req, void *arg)
     }
 
     n = json_array_size (repo_id_array);
-    if (n == 0) {
+    if (n == 0 || n > MAX_SYNC_REPO_COUNT) {
         evhtp_send_reply (req, EVHTP_RES_BADREQ);
         goto out;
     }
@@ -1496,12 +1498,8 @@ head_commits_multi_cb (evhtp_request_t *req, void *arg)
             g_string_append_printf (id_list_str, ",'%s'", json_string_value(id));
     }
 
-    if (seaf_db_type (seaf->db) == SEAF_DB_TYPE_MYSQL)
-        sql = g_strdup_printf ("SELECT repo_id, commit_id FROM Branch WHERE name='master' AND repo_id IN (%s) LOCK IN SHARE MODE",
-                                id_list_str->str);
-    else
-        sql = g_strdup_printf ("SELECT repo_id, commit_id FROM Branch WHERE name='master' AND repo_id IN (%s)",
-                                id_list_str->str);
+    sql = g_strdup_printf ("SELECT repo_id, commit_id FROM Branch WHERE name='master' AND repo_id IN (%s)",
+                           id_list_str->str);
     commit_id_map = json_object();
     if (seaf_db_statement_foreach_row (seaf->db, sql,
                                        collect_head_commit_ids, commit_id_map, 0) < 0) {
