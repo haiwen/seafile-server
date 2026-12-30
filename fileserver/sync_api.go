@@ -48,6 +48,7 @@ const (
 	maxObjectPackSize           = 1 << 20  // 1MB
 	maxHeadCommitsMultiBodySize = 10 << 20 // 10MB
 	fsIdWorkers                 = 10
+	maxSyncRepoCount            = 5000
 )
 
 var (
@@ -647,6 +648,11 @@ func headCommitsMultiCB(rsp http.ResponseWriter, r *http.Request) *appError {
 	}
 	if len(repoIDList) == 0 {
 		return &appError{nil, "", http.StatusBadRequest}
+	}
+
+	if len(repoIDList) > maxSyncRepoCount {
+		msg := fmt.Sprintf("The count of synced libraries exceeds %d", maxSyncRepoCount)
+		return &appError{nil, msg, http.StatusBadRequest}
 	}
 
 	var placeholders strings.Builder
