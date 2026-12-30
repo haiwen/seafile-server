@@ -581,13 +581,13 @@ parse_error_message (const char *rsp_content, int rsp_size)
 
     object = json_loadb (rsp_content, rsp_size, 0, &jerror);
     if (!object) {
-        ret = g_strdup (rsp_content);
+        ret = g_strndup (rsp_content, rsp_size);
         return ret;
     }
 
     err_msg = json_object_get_string_member (object, "error_msg");
     if (!err_msg) {
-        ret = g_strdup (rsp_content);
+        ret = g_strndup (rsp_content, rsp_size);
         goto out;
     }
     ret = g_strdup (err_msg);

@@ -6849,7 +6849,7 @@ seaf_repo_manager_get_deleted_entries (SeafRepoManager *mgr,
     if (show_days <= 0)
         show_time = -1;
     else
-        show_time = (gint64)time(NULL) - show_days * 24 * 3600;
+        show_time = (gint64)time(NULL) - (gint64)show_days * 24 * 3600;
 
     repo = seaf_repo_manager_get_repo (mgr, repo_id);
     if (!repo) {

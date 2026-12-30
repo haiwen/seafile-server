@@ -233,6 +233,9 @@ redis_cache_set_object (ObjCache *cache,
     RedisPriv *priv = cache->priv;
     RedisConnectionPool *pool = priv->redis_pool;
 
+    if (len < 0)
+        return -1;
+
     conn = redis_connection_pool_get_connection (pool, priv->passwd);
     if (!conn) {
         seaf_warning ("Failed to get redis connection to host %s.\n", cache->host);
@@ -241,7 +244,7 @@ redis_cache_set_object (ObjCache *cache,
 
     if (expiry <= 0)
         expiry = cache->mc_expiry;
-    reply = redisCommand(conn->ac, "SET %s %b EX %d", obj_id, object, len, expiry);
+    reply = redisCommand(conn->ac, "SET %s %b EX %d", obj_id, object, (size_t)len, expiry);
     if (!reply) {
         seaf_warning ("Failed to set object %s to redis cache.\n", obj_id);
         ret = -1;

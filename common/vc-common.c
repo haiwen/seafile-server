@@ -589,11 +589,12 @@ gen_conflict_path (const char *origin_path,
 {
     char time_buf[64];
     time_t t = (time_t)mtime;
+    struct tm tm;
     char *copy = g_strdup (origin_path);
     GString *conflict_path = g_string_new (NULL);
     char *dot, *ext;
 
-    strftime(time_buf, 64, "%Y-%m-%d-%H-%M-%S", localtime(&t));
+    strftime(time_buf, 64, "%Y-%m-%d-%H-%M-%S", localtime_r(&t, &tm));
 
     dot = strrchr (copy, '.');
 
