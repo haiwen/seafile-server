@@ -2,6 +2,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql"
@@ -407,14 +408,23 @@ func RecoverWrapper(f func()) {
 	f()
 }
 
+func isAuthorizedProfileRequest(r *http.Request) bool {
+	if !option.EnableProfiling || strings.TrimSpace(option.ProfilePassword) == "" {
+		return false
+	}
+	password := r.URL.Query().Get("password")
+	if password == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(password), []byte(option.ProfilePassword)) == 1
+}
+
 type profileHandler struct {
 	pHandler http.Handler
 }
 
 func (p *profileHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	queries := r.URL.Query()
-	password := queries.Get("password")
-	if !option.EnableProfiling || password != option.ProfilePassword {
+	if !isAuthorizedProfileRequest(r) {
 		http.Error(w, "", http.StatusUnauthorized)
 		return
 	}
@@ -426,9 +436,7 @@ type traceHandler struct {
 }
 
 func (p *traceHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	queries := r.URL.Query()
-	password := queries.Get("password")
-	if !option.EnableProfiling || password != option.ProfilePassword {
+	if !isAuthorizedProfileRequest(r) {
 		http.Error(w, "", http.StatusUnauthorized)
 		return
 	}

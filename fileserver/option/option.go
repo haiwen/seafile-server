@@ -216,8 +216,9 @@ func parseFileServerSection(section *ini.Section) {
 	}
 	if EnableProfiling {
 		if key, err := section.GetKey("profile_password"); err == nil {
-			ProfilePassword = key.String()
-		} else {
+			ProfilePassword = strings.TrimSpace(key.String())
+		}
+		if ProfilePassword == "" {
 			log.Fatal("password of profiling must be specified.")
 		}
 	}
