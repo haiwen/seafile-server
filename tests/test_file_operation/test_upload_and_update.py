@@ -2,7 +2,10 @@ import pytest
 import requests
 import json
 import os
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote
 from tests.config import USER
 from seaserv import seafile_api as api
 from requests_toolbelt import MultipartEncoder
@@ -793,3 +796,164 @@ def test_resumable_upload_offset_invalid(repo, is_ajax):
     time.sleep(1)
     del_repo_files(repo.id)
     del_local_files()
+
+
+def _require_go_fileserver_preconditions():
+    resp = requests.options('http://127.0.0.1:8082/upload-aj/precondition-probe')
+    allow_headers = resp.headers.get('Access-Control-Allow-Headers', '').lower()
+    if 'if-none-match' not in allow_headers:
+        pytest.skip('If-None-Match requires Go fileserver (use_go_fileserver = true)')
+
+
+def _upload(url, name, content, headers=None, **fields):
+    form = {'parent_dir': '/', 'file': (name, content, 'text/plain')}
+    form.update(fields)
+    m = MultipartEncoder(fields=form)
+    h = {'Content-Type': m.content_type}
+    h.update(headers or {})
+    return requests.post(url, headers=h, data=m, params={'ret-json': '1'})
+
+
+def test_upload_if_none_match(repo):
+    _require_go_fileserver_preconditions()
+
+    obj_id = '{"parent_dir":"/"}'
+    token = api.get_fileserver_access_token(repo.id, obj_id, 'upload', USER, False)
+    url = 'http://127.0.0.1:8082/upload-api/' + token
+    inm = {'If-None-Match': '*'}
+
+    # Free name: created. Same name again: 412 even with replace=1, content untouched.
+    r = _upload(url, 'cond.txt', b'v1', inm)
+    assert r.status_code == 200
+    assert r.json()[0]['name'] == 'cond.txt'
+    assert _upload(url, 'cond.txt', b'v2', inm).status_code == 412
+    assert _upload(url, 'cond.txt', b'v2', inm, replace='1').status_code == 412
+
+    # An existing directory counts as taken.
+    assert _upload(url, 'dir1', b'x', inm).status_code == 412
+
+    # relative_path: first upload creates it, the repeat is 412.
+    assert _upload(url, 'rel.txt', b'x', inm, relative_path='newsub').status_code == 200
+    assert _upload(url, 'rel.txt', b'x', inm, relative_path='newsub').status_code == 412
+
+    # Without the header nothing changes: replace=0 still creates "cond (1).txt".
+    r = _upload(url, 'cond.txt', b'v3')
+    assert r.status_code == 200
+    assert r.json()[0]['name'] == 'cond (1).txt'
+
+    # Unsupported conditions are rejected, not ignored.
+    assert _upload(url, 'other.txt', b'x', {'If-Match': '*'}).status_code == 400
+    assert _upload(url, 'other.txt', b'x', {'If-None-Match': '"abc"'}).status_code == 400
+    assert _upload(url, 'other.txt', b'x', {'If-Match': '*', 'If-None-Match': '*'}).status_code == 400
+
+    update_token = api.get_fileserver_access_token(repo.id, obj_id, 'update', USER, False)
+    m = MultipartEncoder(fields={'target_file': '/cond.txt', 'file': ('cond.txt', b'v4', 'text/plain')})
+    r = requests.post('http://127.0.0.1:8082/update-api/' + update_token,
+                      headers={'Content-Type': m.content_type, 'If-None-Match': '*'}, data=m)
+    assert r.status_code == 400
+
+
+def _upload_url(repo, token_type='upload', endpoint='upload-api'):
+    token = api.get_fileserver_access_token(repo.id, '{"parent_dir":"/"}', token_type, USER, False)
+    return 'http://127.0.0.1:8082/{}/{}'.format(endpoint, token)
+
+
+def _names(repo):
+    return sorted(d.obj_name for d in api.list_dir_by_path(repo.id, '/'))
+
+
+def _upload_chunk(url, name, part_name, chunk, offset, total):
+    # The file is stored under the Content-Disposition name; the multipart
+    # part name is whatever the client called the chunk.
+    headers = {
+        'If-None-Match': '*',
+        'Content-Range': 'bytes {}-{}/{}'.format(offset, offset + len(chunk) - 1, total),
+        'Content-Disposition': 'attachment; filename="{}"'.format(quote(name)),
+    }
+    return _upload(url, part_name, chunk, headers)
+
+
+def test_upload_if_none_match_chunked(repo):
+    _require_go_fileserver_preconditions()
+    url = _upload_url(repo)
+    assert _upload(url, 'blob', b'x').status_code == 200
+    assert _upload(url, 'taken name.txt', b'old').status_code == 200
+
+    # A free name is accepted even if the part name is taken.
+    r = _upload_chunk(url, 'free.txt', 'blob', b'aaaa', 0, 8)
+    assert r.status_code == 200, r.text
+    r = _upload_chunk(url, 'free.txt', 'blob', b'bbbb', 4, 8)
+    assert r.status_code == 200, r.text
+    assert r.json()[0]['name'] == 'free.txt'
+
+    # A taken name is refused on the first chunk even if the part name is free.
+    assert _upload_chunk(url, 'taken name.txt', 'chunk0', b'aaaa', 0, 8).status_code == 412
+
+    # A name taken between the first and the last chunk is refused at the end,
+    # and the partial upload is discarded.
+    assert _upload_chunk(url, 'late.txt', 'blob', b'aaaa', 0, 8).status_code == 200
+    assert _upload(url, 'late.txt', b'winner').status_code == 200
+    winner_id = api.get_dirent_by_path(repo.id, '/late.txt').obj_id
+    assert _upload_chunk(url, 'late.txt', 'blob', b'bbbb', 4, 8).status_code == 412
+    assert api.get_dirent_by_path(repo.id, '/late.txt').obj_id == winner_id
+    assert api.get_upload_tmp_file_offset(repo.id, '/late.txt') == 0
+    assert 'late (1).txt' not in _names(repo)
+
+
+def _upload_all_at_once(url, uploads):
+    barrier = threading.Barrier(len(uploads))
+
+    def run(upload):
+        name, content = upload
+        barrier.wait()
+        return _upload(url, name, content, {'If-None-Match': '*'})
+
+    with ThreadPoolExecutor(max_workers=len(uploads)) as pool:
+        return list(pool.map(run, uploads))
+
+
+def test_upload_if_none_match_race(repo):
+    _require_go_fileserver_preconditions()
+    url = _upload_url(repo)
+
+    # Many writers, one name: exactly one is created, the others get 412.
+    for i in range(5):
+        name = 'race{}.txt'.format(i)
+        responses = _upload_all_at_once(url, [(name, os.urandom(4096)) for _ in range(8)])
+        assert sorted(r.status_code for r in responses) == [200] + [412] * 7
+        winner = next(r for r in responses if r.status_code == 200).json()[0]
+        assert winner['name'] == name
+        assert api.get_dirent_by_path(repo.id, '/' + name).obj_id == winner['id']
+    assert not [n for n in _names(repo) if '(' in n]
+
+    # Distinct names: losing the branch update is not a failed precondition.
+    names = ['distinct{}.txt'.format(i) for i in range(6)]
+    responses = _upload_all_at_once(url, [(n, os.urandom(4096)) for n in names])
+    assert [r.status_code for r in responses] == [200] * 6
+    assert [r.json()[0]['name'] for r in responses] == names
+    assert set(names) <= set(_names(repo))
+
+
+@pytest.mark.parametrize('token_type,endpoint', [
+    ('upload', 'upload-aj'),
+    ('upload-link', 'upload-api'),
+    ('upload-link', 'upload-aj'),
+])
+def test_upload_if_none_match_other_endpoints(repo, token_type, endpoint):
+    _require_go_fileserver_preconditions()
+    url = _upload_url(repo, token_type, endpoint)
+    inm = {'If-None-Match': '*'}
+    assert _upload(url, 'cond.txt', b'v1', inm).status_code == 200
+    assert _upload(url, 'cond.txt', b'v2', inm).status_code == 412
+    assert 'cond (1).txt' not in _names(repo)
+
+
+def test_upload_if_none_match_block_upload_rejected(repo):
+    _require_go_fileserver_preconditions()
+    url = _upload_url(repo, endpoint='upload-blks-api')
+    form = {'parent_dir': '/', 'file_name': 'blk.txt', 'file_size': '0', 'blockids': '[]'}
+    m = MultipartEncoder(fields=form)
+    r = requests.post(url, params={'commitonly': '1'}, data=m,
+                      headers={'Content-Type': m.content_type, 'If-None-Match': '*'})
+    assert r.status_code == 400
+    assert 'blk.txt' not in _names(repo)
