@@ -4569,7 +4569,7 @@ seaf_repo_manager_update_dir (SeafRepoManager *mgr,
             commit_desc = g_strdup("Auto merge by system");
 
         if (gen_new_commit (repo_id, head_commit, new_dir_id,
-                            user, commit_desc, new_commit_id, TRUE, FALSE, NULL, error) < 0)
+                            user, commit_desc, new_commit_id, FALSE, FALSE, NULL, error) < 0)
             ret = -1;
         g_free (commit_desc);
         goto out;
@@ -4604,7 +4604,7 @@ seaf_repo_manager_update_dir (SeafRepoManager *mgr,
         commit_desc = g_strdup("Auto merge by system");
 
     if (gen_new_commit (repo_id, head_commit, root_id,
-                        user, commit_desc, new_commit_id, TRUE, TRUE, gc_id, error) < 0) {
+                        user, commit_desc, new_commit_id, FALSE, TRUE, gc_id, error) < 0) {
         ret = -1;
         g_free (commit_desc);
         goto out;

@@ -3074,7 +3074,7 @@ func updateDir(repoID, dirPath, newDirID, user, headID string) (string, error) {
 		if commitDesc == "" {
 			commitDesc = "Auto merge by system"
 		}
-		newCommitID, err := genNewCommit(repo, headCommit, newDirID, user, commitDesc, true, "", false)
+		newCommitID, err := genNewCommit(repo, headCommit, newDirID, user, commitDesc, false, "", false)
 		if err != nil {
 			err := fmt.Errorf("failed to generate new commit: %v", err)
 			return "", err
@@ -3121,7 +3121,7 @@ func updateDir(repoID, dirPath, newDirID, user, headID string) (string, error) {
 		commitDesc = "Auto merge by system"
 	}
 
-	newCommitID, err := genNewCommit(repo, headCommit, rootID, user, commitDesc, true, gcID, true)
+	newCommitID, err := genNewCommit(repo, headCommit, rootID, user, commitDesc, false, gcID, true)
 	if err != nil {
 		err := fmt.Errorf("failed to generate new commit: %v", err)
 		return "", err
